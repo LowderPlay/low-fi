@@ -103,6 +103,17 @@
     <SkipForward fill="currentColor" />
   </button>
 {/snippet}
+{#snippet favorite(song: Song)}
+  {const liked = $derived(p.liked(song))}
+  <button
+    class="icon active"
+    aria-label={liked ? "Remove from favorites" : "Favorite"}
+    aria-pressed={liked}
+    onclick={() => p.favorite(song)}
+  >
+    <Heart fill={liked ? "currentColor" : "none"} />
+  </button>
+{/snippet}
 {#snippet playerBar(now: Song, inQueue = false)}
   <div
     class="mini"
@@ -113,7 +124,7 @@
     <div class="rowmain">
       <Cover {p} item={now} /><span class="meta">
         <button class="hit" onclick={() => show()}>
-          <TrackTitle {p} song={now} />
+          <TrackTitle {p} song={now} mode={desktopBar ? "desktop" : "mobile"} />
           {#if !desktopBar}
             <small>
               {[
@@ -129,6 +140,7 @@
         </button>
         {#if desktopBar}{@render byline(now, true)}{/if}
       </span>
+      {#if desktopBar}{@render favorite(now)}{/if}
     </div>
     {#if wide}
       <div class="transport">{@render controls()}</div>
@@ -241,15 +253,8 @@
           {/if}
           <div class="track">
             <span class="meta">
-              <TrackTitle {p} song={now} expanded />{@render byline(now, true)}
-            </span><button
-              class="icon active"
-              aria-label={p.liked(now) ? "Remove from favorites" : "Favorite"}
-              aria-pressed={p.liked(now)}
-              onclick={() => p.favorite(now!)}
-            >
-              <Heart fill={p.liked(now) ? "currentColor" : "none"} />
-            </button>
+              <TrackTitle {p} song={now} mode="expanded" />{@render byline(now, true)}
+            </span>{@render favorite(now)}
           </div>
           <input
             aria-label="Seek"

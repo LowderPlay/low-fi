@@ -225,3 +225,7 @@ Formatting, lint, production build and all 34 TypeScript tests passed. Rust pass
 - Built x86-64 AppImage, RPM and DEB on Fedora 44. Queried the RPM and DEB metadata to verify version 0.1.0 and architecture.
 - The package workflow passed actionlint. GitHub-hosted jobs, Windows NSIS packaging and production signing remain unverified.
 - Automatic tag releases passed actionlint and a local test with a stand-in for GitHub CLI. The command received the tag, repository, generated notes option and five separate assets, including a filename with spaces. Removing any one package format stopped publication before the CLI ran. No live release was created.
+
+## Desktop favorite toggle and scrolling player titles
+
+In Chromium at 900 and 1280 pixels, clicking the desktop heart updated the expanded player and pressing Enter toggled it back using a simulated favorite action. At both widths and 360 pixels, overflowing titles reached the final word, reduced motion stopped scrolling, and switching to a short title left it still. Formatting, lint and the production build passed. All 34 TypeScript tests and 39 active Rust tests passed, with two Rust tests ignored.

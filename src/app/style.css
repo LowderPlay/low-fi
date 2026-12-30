@@ -891,7 +891,8 @@ a.hit:hover,
   position: absolute;
   inset: 0;
 }
-.rowmain .entity {
+.rowmain .entity,
+.mini .rowmain > .icon {
   position: relative;
 }
 .tile > a,
