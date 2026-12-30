@@ -153,3 +153,16 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ~~~
+
+## README screenshots
+
+The screenshots show a sample library. Album artwork belongs to the respective rights holders. Cover images came from the following Wikipedia album pages.
+
+- Tame Impala — [Currents](https://en.wikipedia.org/wiki/Currents_(Tame_Impala_album)), [The Slow Rush](https://en.wikipedia.org/wiki/The_Slow_Rush), [Lonerism](https://en.wikipedia.org/wiki/Lonerism)
+- Daft Punk — [Discovery](https://en.wikipedia.org/wiki/Discovery_(Daft_Punk_album)), [Random Access Memories](https://en.wikipedia.org/wiki/Random_Access_Memories)
+- M83 — [Hurry Up, We're Dreaming](https://en.wikipedia.org/wiki/Hurry_Up,_We%27re_Dreaming)
+- Radiohead — [In Rainbows](https://en.wikipedia.org/wiki/In_Rainbows)
+- Lorde — [Melodrama](https://en.wikipedia.org/wiki/Melodrama_(Lorde_album))
+- The Strokes — [The New Abnormal](https://en.wikipedia.org/wiki/The_New_Abnormal)
+- Beach House — [Bloom](https://en.wikipedia.org/wiki/Bloom_(Beach_House_album))
+- Arctic Monkeys — [AM](https://en.wikipedia.org/wiki/AM_(Arctic_Monkeys_album))

@@ -229,3 +229,9 @@ Formatting, lint, production build and all 34 TypeScript tests passed. Rust pass
 ## Desktop favorite toggle and scrolling player titles
 
 In Chromium at 900 and 1280 pixels, clicking the desktop heart updated the expanded player and pressing Enter toggled it back using a simulated favorite action. At both widths and 360 pixels, overflowing titles reached the final word, reduced motion stopped scrolling, and switching to a short title left it still. Formatting, lint and the production build passed. All 34 TypeScript tests and 39 active Rust tests passed, with two Rust tests ignored.
+
+## GitHub README screenshots
+
+Captured the production Svelte build in Chromium with mock Tauri responses for a sample catalog, playback state, and queue. Checked Home, the expanded player, and Queue at 390 × 844 with an Android session. At 1280 × 800, opened Albums and selected the three-column layout with Enter. The captures exercise the interface only. No native device, server account, or music stream was involved.
+
+The production build, formatting check, and lint passed. All 34 TypeScript tests and 39 active Rust tests passed. Two Rust tests were ignored.
