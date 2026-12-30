@@ -14,9 +14,11 @@ Tap the mini-player title or swipe up to expand. Play resumes the saved occurren
 
 - **Player** shows the cover, track, favorite action, seek bar and transport. Keep the queue and lyrics within thumb reach. Desktop uses a right pane with transport anchored below.
 - **Queue** dims played rows above the highlighted current occurrence. Upcoming rows use full contrast. Align durations in a fixed column with tabular digits across previous, current and upcoming rows. Truncate long titles before hiding time or availability. Keep group names available to screen readers only. Keep unavailable songs in order and allow moving or removing them. Drag the handle to reorder upcoming tracks, including unavailable ones. With keyboard focus on the handle, use Up or Down. An interior row swipe adds a song next with Undo. Offer the same action and Add to queue in its menu.
-- **Lyrics** replaces the cover while retaining transport. Highlight the current line, allow tap to seek, and follow the playback clock after scrubbing. Manual scrolling suspends following until the listener taps Return to current line. Plain lyrics scroll without seeking. Keep locally saved lyrics readable offline. Show a short unavailable state for missing text.
+- **Lyrics** replaces the cover while retaining transport. Use larger bold white text and a vertical accent bar on the current line, allow tap to seek, and follow the playback clock after scrubbing. Manual scrolling suspends following until the listener taps Return to current line. Plain lyrics scroll without seeking. Keep locally saved lyrics readable offline. Show a short unavailable state for missing text.
 
 When coverage drops, keep the current screen, position and selections. Place a small icon after the track details. A circled down arrow marks a download, a clock marks a cached track, and a disconnected Wi-Fi icon marks an unavailable stream. Leave online streams unmarked. Keep the artist line clear and provide accessible icon names. Disable only playback for unavailable rows. See [offline behavior](../plan/offline.md).
+
+Desktop keeps seek, volume and mute controls in the bottom player, with a second row in narrow windows. Artist credits open the artist’s popular tracks and albums. Album pages show available release details and notes.
 
 ## Appearance
 

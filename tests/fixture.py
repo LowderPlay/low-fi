@@ -22,6 +22,14 @@ CATALOG = [
     *[(name, "Lumi", 15) for name in (
         "Window Seat", "Sunday Light", "Almost Home", "Everything We Left Behind", "Out of Frame"
     )],
+    ("High Water", "Lumi", 11),
+    ("Shoreline", "Lumi", 11),
+]
+# Album name, artist index, cover, year, genre and ordered track indices.
+ALBUMS = [
+    ("Slow Motion", 0, 15, 2025, "Dream pop", [8, 0, 9, 10, 11, 12]),
+    *[(CATALOG[i][0], i, CATALOG[i][2], 2025, "Indie", [i]) for i in range(1, 8)],
+    ("High Water", 0, 11, 2023, "Ambient", [13, 14]),
 ]
 MIXES = [
     ("Roadside", 5, [4, 1, 6, 2, 3, 7, 0, 5]),
@@ -43,12 +51,12 @@ STAR_TIME = "2026-07-28T08:30:00Z"
 
 def song(index):
     title, artist, cover = CATALOG[index]
-    album = index if index < 8 else 0
-    tracks = [8, 0, 9, 10, 11, 12] if album == 0 else [index]
+    album = next(i for i, record in enumerate(ALBUMS) if index in record[-1])
+    name, artist_index, _, year, genre, tracks = ALBUMS[album]
     return dict(
-        id=f"s{index}", title=title, artist=artist, artistId=f"r{album}",
-        album=CATALOG[album][0], albumId=f"a{album}", track=tracks.index(index) + 1,
-        coverArt=str(cover), duration=20, year=2025, suffix="mp3", contentType="audio/mpeg",
+        id=f"s{index}", title=title, artist=artist, artistId=f"r{artist_index}",
+        album=name, albumId=f"a{album}", track=tracks.index(index) + 1,
+        coverArt=str(cover), duration=20, year=year, genre=genre, suffix="mp3", contentType="audio/mpeg",
         bitRate=96, type="music", isDir=False, isVideo=False,
         **({"starred": STAR_TIME} if f"s{index}" in STARRED else {}),
     )
@@ -57,14 +65,16 @@ def song(index):
 def metadata(method, key, query):
     songs = [song(i) for i in range(len(CATALOG))]
     albums, artists, playlists = [], [], []
-    for i, (name, artist, cover) in enumerate(CATALOG[:8]):
-        count = 6 if i == 0 else 1
-        albums.append(dict(id=f"a{i}", name=name, artist=artist, artistId=f"r{i}",
-                           songCount=count, duration=count * 20, coverArt=str(cover), year=2025))
-        artists.append(dict(id=f"r{i}", name=artist, albumCount=1, coverArt=str(cover)))
+    for i, (name, artist_id, cover, year, genre, ids) in enumerate(ALBUMS):
+        albums.append(dict(id=f"a{i}", name=name, artist=CATALOG[artist_id][1], artistId=f"r{artist_id}",
+                           songCount=len(ids), duration=len(ids) * 20, coverArt=str(cover),
+                           genre=genre, year=year))
+    for i, (_, artist, cover) in enumerate(CATALOG[:8]):
+        count = sum(a["artistId"] == f"r{i}" for a in albums)
+        artists.append(dict(id=f"r{i}", name=artist, albumCount=count, coverArt=str(cover)))
     for i, (name, cover, ids) in enumerate(MIXES):
         playlists.append(dict(
-            id=f"p{i}", name=name, owner="demo", coverArt=str(cover),
+            id=f"p{i}", name=name, owner="other" if i == 1 else "demo", coverArt=str(cover),
             duration=len(ids) * 20, songCount=len(ids),
             comment=f"nb1:timeofday:morning:2026-07-28:affinity:{len(ids)}" if i else "",
         ))
@@ -73,7 +83,7 @@ def metadata(method, key, query):
         return {}
     if method == "getOpenSubsonicExtensions":
         return {"openSubsonicExtensions": [{"name": n, "versions": [1]}
-                                           for n in ("sonicSimilarity", "songLyrics")]}
+                                           for n in ("sonicSimilarity", "songLyrics", "topSongsByArtistId")]}
     if method == "getStarred2":
         return {"starred2": {"song": [s for s in songs if s["id"] in STARRED]}}
     if method == "getPlaylists":
@@ -96,6 +106,24 @@ def metadata(method, key, query):
             "artist": [a for a in artists if term in a["name"].casefold()],
             "song": [s for s in songs if term in (s["artist"] + " " + s["title"]).casefold()],
         }}
+    if method == "getArtistInfo2":
+        if key == "r0":
+            return {"artistInfo2": {"biography": (
+                "Lumi records dream pop and ambient music in a converted boathouse. "
+                "After the instrumental High Water, the songwriter brought close harmonies "
+                "and field recordings into the six songs on Slow Motion."
+            )}}
+        return {"artistInfo2": {}}
+    if method == "getTopSongs":
+        ranked = [songs[i] for i in [0, 13, 9, 8, 10, 11, 12, 14]] if key == "r0" else songs
+        entries = [s for s in ranked if (s["artistId"] == key if key else s["artist"] == query.get("artist"))]
+        return {"topSongs": {"song": entries[:int(query.get("count", "50"))]}}
+    if method == "getAlbumInfo2":
+        notes = {
+            "a0": "A collection of six songs written on train journeys through the coast mountains.",
+            "a8": "A pair of instrumental sketches with recordings from the shoreline.",
+        }
+        return {"albumInfo": {"notes": notes[key]} if key in notes else {}}
     if method == "getAlbum":
         album = next(a for a in albums if a["id"] == key)
         entries = sorted((s for s in songs if s["albumId"] == key), key=lambda s: s["track"])

@@ -12,7 +12,7 @@ Enter **demo** for both username and password. Use only these synthetic credenti
 
 ## Manual checks
 
-1. Search for Lumi and open Slow Motion. Expect six tracks, starting with Window Seat. Play at low volume. Every track uses the same quiet 20-second test tone generated in memory. The photos come from the [mockup](../docs/design/mockups.html) and retain their [credits](../docs/design/credits.md).
+1. Open Lumi from the artist index or Search. Expect a biography, popular tracks and two releases, Slow Motion and High Water. Check that the artist page for North Parade also works without a biography. Open Slow Motion and check the album notes, year and genre. Expect six tracks, starting with Window Seat. Play at low volume. Every track uses the same quiet 20-second test tone generated in memory. The photos come from the [mockup](../docs/design/mockups.html) and retain their [credits](../docs/design/credits.md).
 2. Open Lyrics. Original sample text changes every four seconds. All That Remains uses plain text. Start a mix to exercise synthetic sonic matches. Check Roadside alongside playlists with NaviBeat comments.
 3. Star a song and refresh. Check the favorite change, then download a song and allow prefetch to finish. Stop the fixture. Verify playback and queue edits with cached and downloaded tracks. Restart the fixture and verify recovery.
 

@@ -2,9 +2,18 @@
   import { GripHorizontal, Play, Pause, WifiOff, CircleArrowDown, Clock3 } from "@lucide/svelte"
   import type { Player } from "./player.svelte"
   import { clock, type Entry, type Song } from "./domain"
+  import Artists from "./Artists.svelte"
   import Cover from "./Cover.svelte"
   import { tick } from "svelte"
-  let { p, menu }: { p: Player; menu: (s: Song, key?: string) => void } = $props()
+  let {
+    p,
+    menu,
+    artist,
+  }: {
+    artist: (c: import("./domain").Credit) => void
+    p: Player
+    menu: (s: Song, key?: string) => void
+  } = $props()
   let list: HTMLDivElement
   $effect(() => {
     const key = p.queue.now?.key
@@ -70,24 +79,27 @@
   {const s = $derived(e.song)}
   {const current = $derived(e.key === p.queue.now?.key)}
   <div class={["track", { current, past: !current && i < 0 }]}>
-    <button
-      class="rowmain"
-      onclick={() =>
-        current
-          ? p.toggle()
-          : p.online || p.status[s.id]
-            ? p.jump(e)
-            : menu(s, i >= 0 ? e.key : undefined)
-      }
-      oncontextmenu={(ev) => {
-        ev.preventDefault()
-        menu(s, i >= 0 ? e.key : undefined)
-      }}
-    >
+    <div class="rowmain">
       <Cover {p} id={s.coverArt} /><span class="meta">
-        <strong>{s.title}</strong><small>{s.artist}</small>
+        <button
+          class="hit"
+          onclick={() =>
+            current
+              ? p.toggle()
+              : p.online || p.status[s.id]
+                ? p.jump(e)
+                : menu(s, i >= 0 ? e.key : undefined)
+          }
+          oncontextmenu={(ev) => {
+            ev.preventDefault()
+            menu(s, i >= 0 ? e.key : undefined)
+          }}
+        >
+          <strong>{s.title}</strong>
+        </button>
+        <small><Artists item={s} open={artist} /></small>
       </span><span class="time">{clock(s.duration)}</span>
-    </button>
+    </div>
     <button
       class="status"
       onclick={() => menu(s, i >= 0 ? e.key : undefined)}

@@ -11,3 +11,7 @@ The temporary budget starts at 512 MB and includes completed audio and artwork. 
 On Android a Media3 service owns audio focus, media controls, playback and automatic advance. The UI supplies up to 40 upcoming occurrences at a time and reconciles with the service while active. WebView suspension can delay queue replenishment, prefetch changes and saving the latest position. Desktop uses an HTML audio element, system media controls where available and the same Rust proxy.
 
 The Home view combines server playlists, similarity results, favorites, recently added or played albums and a library shuffle. Search merges server results with known local metadata. It does not mirror a whole library. A complete audio file is necessary for offline playback. Having a cached track list or recommendation alone does not provide audio.
+
+When at most two playable songs remain ahead, use the last playable song as the recommendation seed. Append up to eight choices, preferring tracks outside the last 30 plays. Fall back to random server tracks and the known library. Offline, use only completed local files. A single playable track can repeat. Explicit additions go ahead of the generated tail. If Android suspends the WebView long enough for Media3 to exhaust its batch, the service can replay the last track until the WebView resumes.
+
+Downloads and Playback cache have separate views. Clearing temporary files leaves pinned downloads intact.

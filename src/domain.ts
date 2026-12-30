@@ -1,14 +1,32 @@
+export type Credit = { id: string; name: string }
 export type Item = {
+  artistId?: string
+  artists?: Credit[]
+  albumCount?: number
+  album?: Item[]
+  localTracks?: boolean
+  biography?: string
+  notes?: string
+  genre?: string
+  genres?: { name: string }[]
+  recordLabels?: { name: string }[]
+  releaseTypes?: string[]
+  playCount?: number
   id: string
   name: string
   artist?: string
   coverArt?: string
+  owner?: string
   comment?: string
   year?: number
   songCount?: number
   duration?: number
 }
 export type Song = {
+  artists?: Credit[]
+  genre?: string
+  year?: number
+  playCount?: number
   id: string
   title: string
   artist?: string
@@ -19,8 +37,9 @@ export type Song = {
   duration?: number
   starred?: string
 }
-export type List = Item & { kind: "Album" | "Playlist" | "Mix"; tracks: Song[] }
+export type List = Item & { kind: "Album" | "Playlist" | "Mix" | "Artist"; tracks: Song[] }
 export type Home = {
+  artists?: Item[]
   albums: Item[]
   recent: Item[]
   playlists: Item[]
@@ -32,8 +51,14 @@ export type Lyric = {
   offset?: number
   line: { start?: number; end?: number; value: string }[]
 }
-export type Entry = { key: string; song: Song }
-export type Queue = { past: Entry[]; now?: Entry; next: Entry[]; name: string }
+export type Entry = { key: string; song: Song; autoplay?: true }
+export type Queue = {
+  past: Entry[]
+  now?: Entry
+  next: Entry[]
+  name: string
+  source?: { id: string; kind: List["kind"] }
+}
 export type Status = Record<string, "cached" | "downloaded">
 export const empty = (): Queue => ({ past: [], next: [], name: "" })
 export const entry = (song: Song): Entry => ({ key: crypto.randomUUID(), song })
@@ -50,6 +75,7 @@ export function advance(q: Queue, key: string): Queue {
   const current = q.now ? [q.now] : []
   return {
     ...q,
+    ...(list[index].autoplay ? { name: "Autoplay", source: undefined } : {}),
     now: list[index],
     past: previous >= 0 ? rest : [...q.past, ...current],
     next: previous >= 0 ? [...current, ...q.next] : rest,
@@ -84,4 +110,46 @@ export function shuffle<T>(input: T[]) {
     ;[a[n], a[j]] = [a[j], a[n]]
   }
   return a
+}
+
+// Generated entries stay behind explicit requests, including duplicate occurrences.
+export function enqueue(next: Entry[], item: Entry, first: boolean) {
+  let index = first ? 0 : next.length
+  while (index && next[index - 1].autoplay) index--
+  return [...next.slice(0, index), item, ...next.slice(index)]
+}
+
+export function continuation(
+  queue: Queue,
+  candidates: Song[],
+  online: boolean,
+  status: Status,
+  excluded: ReadonlySet<string> = new Set(),
+) {
+  if (!queue.now) return []
+  const current = queue.now.song
+  const allowed = (s: Song) => (online || status[s.id]) && !excluded.has(s.id)
+  const taken = new Set(queue.next.map((e) => e.song.id))
+  taken.add(current.id)
+  const recent = new Set(queue.past.slice(-30).map((e) => e.song.id))
+  const choices = unique([...candidates, ...queue.past.map((e) => e.song)]).filter(
+    (s) => s.id && s.title && allowed(s) && !taken.has(s.id),
+  )
+  const fresh = choices.filter((s) => !recent.has(s.id))
+  if (fresh.length) return fresh.slice(0, 8)
+  if (queue.next.some((e) => allowed(e.song))) return []
+  if (choices.length) return choices.slice(0, 8)
+  return allowed(current) ? [current] : []
+}
+
+// Media3 can advance several times while the WebView sleeps. Only entries
+// submitted to the native queue can have played during that interval.
+export function followNative(queue: Queue, submitted: string[], key: string) {
+  const index = submitted.indexOf(key)
+  if (index < 0) return advance(queue, key)
+  const remaining = new Set(queue.next.map((e) => e.key))
+  return submitted
+    .slice(0, index + 1)
+    .filter((k) => remaining.has(k))
+    .reduce(advance, queue)
 }

@@ -40,3 +40,66 @@ test("manual colors and sampled RGB both produce a usable accent", () => {
   assert.equal(legible("#ff9367"), legible("ff9367"))
   assert.doesNotMatch(legible("#ff9367"), /NaN/)
 })
+
+import { continuation, enqueue, type Queue } from "../src/domain"
+
+test("autoplay preserves explicit duplicates, source and ordering until a suggestion begins", () => {
+  const q: Queue = {
+    ...empty(),
+    name: "Roadside",
+    source: { kind: "Playlist", id: "road" },
+    now: first,
+    next: [missing, copy],
+  }
+  const picks = continuation(q, [first.song, missing.song, last.song, last.song], true, {})
+  assert.deepEqual(picks, [last.song])
+  const auto = { ...entry(picks[0]), autoplay: true as const }
+  const manual = entry(last.song)
+  const next = enqueue([...q.next, auto], manual, false)
+  assert.deepEqual(next, [missing, copy, manual, auto])
+  assert.deepEqual(enqueue(next, first, true), [first, ...next])
+  const active = advance({ ...q, next }, missing.key)
+  assert.deepEqual(active.source, q.source)
+  assert.equal(active.name, "Roadside")
+  const radio = advance(active, auto.key)
+  assert.equal(radio.name, "Autoplay")
+  assert.equal(radio.source, undefined)
+  assert.deepEqual(radio.next, [copy, manual])
+})
+
+test("offline autoplay retains unreachable tracks and only repeats when necessary", () => {
+  const q = { ...empty(), now: first, next: [missing] }
+  const local = [missing.song, copy.song, last.song]
+  assert.deepEqual(continuation(q, local, false, { a: "cached", c: "downloaded" }), [last.song])
+  assert.deepEqual(continuation(q, local, false, { a: "cached" }), [first.song])
+  assert.deepEqual(continuation(q, local, false, {}), [])
+  assert.deepEqual(continuation(q, local, false, { a: "cached" }, new Set(["a"])), [])
+  assert.deepEqual(q.next, [missing])
+})
+
+test("autoplay favors fresh songs and does not refill from removed or failed tracks", () => {
+  const q = { ...empty(), past: [first], now: missing }
+  const available = [first.song, missing.song, last.song]
+  assert.deepEqual(continuation(q, available, true, {}), [last.song])
+  assert.deepEqual(continuation(q, available, true, {}, new Set(["c"])), [first.song])
+  assert.deepEqual(continuation(q, available, true, {}, new Set(["a", "b", "c"])), [])
+  assert.deepEqual(continuation({ ...q, next: [last] }, available, true, {}), [])
+  assert.equal(
+    continuation(
+      q,
+      Array.from({ length: 50 }, (_, i) => ({ id: String(i), title: "Track" })),
+      true,
+      {},
+    ).length,
+    8,
+  )
+})
+
+import { followNative } from "../src/domain"
+test("background advance keeps unsent tracks and consumes submitted occurrences once", () => {
+  const q = { ...empty(), now: first, next: [missing, copy, last] }
+  const after = followNative(q, [copy.key, last.key], last.key)
+  assert.deepEqual(after.next, [missing])
+  assert.deepEqual(after.past, [first, copy])
+  assert.equal(after.now, last)
+})

@@ -168,12 +168,13 @@ impl Server {
     }
 
     async fn home(&self) -> Result<Value, String> {
-        let (stars, lists, newest, recent, songs, features) = tokio::join!(
+        let (stars, lists, newest, recent, songs, artists, features) = tokio::join!(
             self.call("getStarred2", json!({})),
             self.call("getPlaylists", json!({})),
             self.call("getAlbumList2", json!({"type":"newest","size":30})),
             self.call("getAlbumList2", json!({"type":"recent","size":15})),
             self.call("getRandomSongs", json!({"size":30})),
+            self.call("getArtists", json!({})),
             self.features()
         );
         let mut home = json!({});
@@ -197,6 +198,21 @@ impl Server {
                 Err(error) => failure = error,
             }
         }
+        if let Ok(mut data) = artists {
+            let mut index = vec![];
+            if let Some(groups) = data
+                .pointer_mut("/artists/index")
+                .and_then(Value::as_array_mut)
+            {
+                for group in groups {
+                    if let Some(artists) = group.get_mut("artist").and_then(Value::as_array_mut) {
+                        index.append(artists);
+                    }
+                }
+            }
+            index.retain(|a| a["id"].is_string() && a["name"].is_string());
+            home["artists"] = Value::Array(index);
+        }
         if home == json!({}) {
             return Err(failure);
         }
@@ -205,6 +221,77 @@ impl Server {
             home["navidrome"] = json!(features.navidrome);
         }
         Ok(home)
+    }
+
+    // Artist and album enrichment can depend on third-party lookups. Keep the
+    // main collection usable when those lookups stall or are unsupported.
+    async fn optional(&self, method: &str, params: Value) -> Option<Value> {
+        tokio::time::timeout(Duration::from_secs(3), self.call(method, params))
+            .await
+            .ok()?
+            .ok()
+    }
+
+    async fn artist(&self, id: &str, name: &str) -> Result<Value, String> {
+        // Older servers use the artist name, topSongsByArtistId servers prefer id.
+        let (detail, info, top) = tokio::join!(
+            self.call("getArtist", json!({"id": id})),
+            self.optional("getArtistInfo2", json!({"id": id, "count": 0})),
+            self.optional(
+                "getTopSongs",
+                json!({"id": id, "artist": name, "count": 10})
+            ),
+        );
+        let mut detail = detail?;
+        let mut artist = detail
+            .get_mut("artist")
+            .filter(|a| a["id"] == id && a["name"].is_string())
+            .ok_or(RESPONSE)?
+            .take();
+        if !artist["album"].is_array() {
+            artist["album"] = json!([]);
+        }
+        let mut result = json!({});
+        result["artist"] = artist;
+        let mut top = top.unwrap_or_default();
+        result["songs"] = top
+            .pointer_mut("/topSongs/song")
+            .filter(|s| s.is_array())
+            .map(Value::take)
+            .unwrap_or_else(|| json!([]));
+        if let Some(bio) = info
+            .as_ref()
+            .and_then(|v| v["artistInfo2"]["biography"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            result["biography"] = json!(bio);
+        }
+        Ok(result)
+    }
+
+    async fn album(&self, id: &str) -> Result<Value, String> {
+        let (detail, info) = tokio::join!(
+            self.call("getAlbum", json!({"id": id})),
+            self.optional("getAlbumInfo2", json!({"id": id})),
+        );
+        let mut detail = detail?;
+        let album = detail
+            .get_mut("album")
+            .filter(|a| a["id"] == id)
+            .ok_or(RESPONSE)?;
+        if let Some(info) = info {
+            for field in ["notes", "musicBrainzId"] {
+                if let Some(value) = info["albumInfo"][field]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && album[field].as_str().is_none_or(str::is_empty))
+                {
+                    album[field] = json!(value);
+                }
+            }
+        }
+        Ok(detail)
     }
 
     async fn mix(&self, id: &str, artist: Option<&str>) -> Result<Value, String> {
@@ -290,6 +377,11 @@ impl Server {
         };
         match method {
             "home" => self.home().await,
+            "artist" => {
+                self.artist(id()?, params["name"].as_str().unwrap_or_default())
+                    .await
+            }
+            "getAlbum" => self.album(id()?).await,
             "mix" => {
                 self.mix(id()?, params["artistId"].as_str().filter(|s| !s.is_empty()))
                     .await
@@ -300,8 +392,9 @@ impl Server {
             | "getPlaylists"
             | "getOpenSubsonicExtensions"
             | "getArtists" => self.call(method, json!({})).await,
-            "getPlaylist" | "getAlbum" | "getSong" | "getArtist" | "star" | "unstar"
-            | "getLyricsBySongId" => self.call(method, json!({"id":id()?})).await,
+            "getPlaylist" | "getSong" | "getArtist" | "star" | "unstar" | "getLyricsBySongId" => {
+                self.call(method, json!({"id":id()?})).await
+            }
             "getSimilarSongs2" | "getSonicSimilarTracks" => {
                 self.call(method, json!({"id":id()?,"count":25})).await
             }
@@ -349,6 +442,21 @@ mod tests {
                 {"name":"sonicSimilarity","versions":[1]},
                 {"name":"songLyrics","versions":[1,2]}
             ]}),
+            "getArtists.view" => json!({"artists":{"index":[
+                {"name":"L","artist":[{"id":"r0","name":"Lumi"}]},
+                {"name":"N","artist":[{"id":"r1","name":"North Parade"}]}
+            ]}}),
+            "getArtist.view" => {
+                json!({"artist":{"id": q["id"], "name":"Lumi","album":[{"id":"a0","name":"Slow Motion"}]}})
+            }
+            "getArtistInfo2.view" if q["id"] == "r0" => {
+                json!({"artistInfo2":{"biography":"From the coast."}})
+            }
+            "getTopSongs.view" if q["artist"] == "Lumi" && q["id"] == "r0" => {
+                json!({"topSongs":{"song":[{"id":"s0","title":"Slow Motion"}]}})
+            }
+            "getAlbum.view" => json!({"album":{"id":q["id"],"year":2025,"song":[{"id":"s0"}]}}),
+            "getAlbumInfo2.view" if q["id"] == "a0" => json!({"albumInfo":{"notes":"Debut album"}}),
             "getStarred2.view" => json!({"starred2":{"song":[{"id":"s"}]}}),
             "getPlaylists.view" => json!({"playlists":{}}),
             "getAlbumList2.view" => json!({"albumList2":{"album":[{"id":q["type"]}]}}),
@@ -359,7 +467,9 @@ mod tests {
             "getLyricsBySongId.view" => {
                 json!({"lyricsList":{"structuredLyrics":[{"synced":true,"line":[{"start":1200,"value":"sample"}]}]}})
             }
-            "search3.view" => json!({"searchResult3":{"song":[{"title":q["query"]}]}}),
+            "search3.view" => {
+                json!({"searchResult3":{"artist":[{"id":"r0","name":"Lumi"}],"song":[{"title":q["query"]}]}})
+            }
             _ => return Json(json!({"subsonic-response":{"status":"failed","error":{"code":70}}})),
         };
         data["status"] = json!("ok");
@@ -409,6 +519,40 @@ mod tests {
             let mix = server.api("mix", json!({"id":seed})).await.unwrap();
             assert_eq!(mix, json!({"songs":[{"id":expected}]}));
         }
+    }
+
+    #[tokio::test]
+    async fn artists_and_albums_survive_missing_enrichment() {
+        let server = local().await;
+        let home = server.api("home", json!({})).await.unwrap();
+        assert_eq!(home["artists"][0]["name"], "Lumi");
+        assert_eq!(home["artists"][1]["name"], "North Parade");
+        let search = server
+            .api("search3", json!({"query":"Lumi"}))
+            .await
+            .unwrap();
+        assert_eq!(search["searchResult3"]["artist"][0]["id"], "r0");
+        let artist = server
+            .api("artist", json!({"id":"r0","name":"Lumi"}))
+            .await
+            .unwrap();
+        assert_eq!(artist["artist"]["album"][0]["id"], "a0");
+        assert_eq!(artist["biography"], "From the coast.");
+        assert_eq!(artist["songs"][0]["id"], "s0");
+        let album = server.api("getAlbum", json!({"id":"a0"})).await.unwrap();
+        assert_eq!(album["album"]["notes"], "Debut album");
+        assert_eq!(album["album"]["year"], 2025);
+
+        let other = server
+            .api("artist", json!({"id":"r1","name":"North Parade"}))
+            .await
+            .unwrap();
+        assert_eq!(other["artist"]["id"], "r1");
+        assert!(other.get("biography").is_none());
+        assert_eq!(other["songs"], json!([]));
+        let other = server.api("getAlbum", json!({"id":"a1"})).await.unwrap();
+        assert!(other["album"].get("notes").is_none());
+        assert_eq!(other["album"]["song"][0]["id"], "s0");
     }
 
     #[tokio::test]

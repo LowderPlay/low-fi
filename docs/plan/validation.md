@@ -5,11 +5,15 @@ Tested with the local synthetic [Subsonic fixture](../../tests/README.md) and 20
 | Check | Result |
 | --- | --- |
 | Frozen pnpm install, Oxfmt, rustfmt, Oxlint, svelte-check and Clippy | Passed |
-| TypeScript tests | 4 passed covering queue occurrences, offline advance, reorder, prefetch, timed lyrics and accent parsing |
-| Rust tests | 8 passed covering Subsonic responses, token requests, recommendation fallback, lyrics, concurrent range reads, interrupted transfers, pins and eviction |
+| TypeScript tests | 12 passed covering playlist ownership, storage separation, artist and album metadata, autoplay, queue occurrences, offline advance, reorder, prefetch, timed lyrics and accent parsing |
+| Rust tests | 9 passed covering artist and album responses, Subsonic responses, token requests, recommendation fallback, lyrics, concurrent range reads, interrupted transfers, pins and eviction |
 | Linux x86-64 | Release binary launched in a private virtual X display. Connected to the fixture, loaded artwork, played a track and observed changing playback progress and timed lyrics. RPM built. |
 | Android API 37 x86-64 emulator | Installed the debug APK. Verified login, saved credential reuse, recommendations, grouped search, album playback, timed lyrics, Media3 state, background track advance, Android Back and offline queue drag. |
 | Server outage | Removed the emulator's reverse connection. Observed cached playback, pinned a cached track, force-stopped, reopened offline and resumed at the saved position. Moved an unavailable track ahead of a cached track, skipped to the cached track and reconnected. The pending track remained first. |
+
+## Follow-up validation
+
+Tested a server response containing another owner’s generated playlist alongside the current user’s mixes. On Linux and the Android emulator, Rediscover appeared under Playlists and was excluded from Made for you. Checked the Android active lyric with a wrapped line. On Linux, opened an artist from a track, opened an album from the player, adjusted volume and mute, sought using the bottom slider and observed the transition from Favorites to Autoplay. Checked the compact desktop controls at 390 pixels.
 
 ## Still to validate
 

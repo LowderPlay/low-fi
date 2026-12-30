@@ -3,6 +3,9 @@ import { invoke } from "@tauri-apps/api/core"
 import { api, connect, files, native, type Account, type Session } from "./api"
 import {
   empty,
+  continuation,
+  followNative,
+  enqueue,
   entry,
   advance,
   move,
@@ -59,8 +62,9 @@ export class Player {
     this.audio.ontimeupdate = () => {
       this.seconds = this.audio.currentTime
     }
-    this.audio.onloadedmetadata = () => {
-      if (Number.isFinite(this.audio.duration)) this.duration = this.audio.duration
+    this.audio.ondurationchange = () => {
+      const duration = this.audio.duration
+      if (Number.isFinite(duration) && duration > 0) this.duration = duration
     }
     this.audio.onerror = () => {
       if (this.loaded) this.failedTrack()
@@ -162,6 +166,7 @@ export class Player {
     const up = on && !!this.session?.online
     if (this.online === up) return
     this.online = up
+    this.lastSeed = ""
     this.updateUpcoming()
     if (up) {
       this.covers.clear()
@@ -236,6 +241,76 @@ export class Player {
       /* Lyrics are optional. */
     }
   }
+  private removed = new Set<string>()
+  private filling = false
+  private lastSeed = ""
+  private nativeOrder: string[] = []
+
+  private append(songs: Song[]) {
+    const next = songs.map((song) => ({ ...entry(song), autoplay: true as const }))
+    this.queue = { ...this.queue, next: [...this.queue.next, ...next] }
+    this.remember(songs)
+  }
+
+  private async fill() {
+    const session = this.session
+    const queue = this.queue
+    const online = this.online
+    if (!session || !this.loaded || !this.playing || this.filling || this.failed.size) return
+    const ready = this.ready
+    if (ready.length > 2) return
+    const seed = ready.at(-1) || queue.now
+    if (!seed || this.lastSeed === seed.key) return
+    this.filling = true
+    this.lastSeed = seed.key
+    const stale = () =>
+      this.session !== session ||
+      this.online !== online ||
+      this.ready.length > 2 ||
+      (this.ready.at(-1) || this.queue.now)?.key !== seed.key
+    let committed = false
+    try {
+      let mix: Song[] = []
+      if (online) {
+        const { id, artistId } = seed.song
+        const response = await api<{ songs: Song[] }>("mix", { id, artistId }).catch(
+          () => undefined,
+        )
+        mix = response?.songs || []
+        const blocked = new Set([
+          this.song?.id,
+          ...this.queue.next.map((e) => e.song.id),
+          ...this.removed,
+        ])
+        if (!stale() && this.loaded && !mix.some((s) => !blocked.has(s.id))) {
+          const random = await api<{ randomSongs?: { song?: Song[] } }>("getRandomSongs").catch(
+            () => undefined,
+          )
+          mix = random?.randomSongs?.song || []
+        }
+      }
+      if (stale() || this.failed.size || !this.loaded || !this.playing) {
+        this.lastSeed = ""
+        return
+      }
+      // A reorder or insertion during discovery belongs to the listener.
+      // Select against the latest snapshot and append behind those edits.
+      const songs = continuation(
+        this.queue,
+        [...mix, ...shuffle(this.catalog)],
+        online,
+        this.status,
+        this.removed,
+      )
+      if (!songs.length) return
+      committed = true
+      this.append(songs)
+      this.updateUpcoming()
+    } finally {
+      this.filling = false
+      if (!committed && stale()) void this.fill()
+    }
+  }
   get ready() {
     return playable(this.queue.next, this.online, this.status)
   }
@@ -262,11 +337,15 @@ export class Player {
     void this.saveQueue()
     if (!this.loaded) return
     this.prefetch()
+    void this.fill()
     if (this.session?.android) {
       const serial = ++this.serial
       void this.sources(this.ready.slice(0, 40))
         .then((items) => {
-          if (serial === this.serial && !this.pending) return native("upcoming", items)
+          if (serial === this.serial && !this.pending) {
+            this.nativeOrder = items.map((i) => i.id)
+            return native("upcoming", items)
+          }
         })
         .catch((e) => this.tell(e))
     }
@@ -276,6 +355,8 @@ export class Player {
     this.updateUpcoming()
   }
   remove(key: string) {
+    const removed = this.queue.next.find((e) => e.key === key)
+    if (removed) this.removed.add(removed.song.id)
     this.queue = { ...this.queue, next: this.queue.next.filter((e) => e.key !== key) }
     this.updateUpcoming()
   }
@@ -283,16 +364,18 @@ export class Player {
     if (!this.song) return this.start([song], "Queue")
     const e = entry(song),
       list = this.queue.next
-    this.queue = { ...this.queue, next: first ? [e, ...list] : [...list, e] }
+    this.removed.delete(song.id)
+    this.queue = { ...this.queue, next: enqueue(list, e, first) }
     this.remember([song])
     this.updateUpcoming()
     this.tell(first ? "Playing next" : "Added to queue")
   }
-  start(tracks: Song[], name: string, random = false) {
+  start(tracks: Song[], name: string, random = false, source?: Queue["source"]) {
     const next = (random ? shuffle(tracks) : tracks).map(entry)
     const current = playable(next, this.online, this.status)[0]
     if (!current) return this.tell("No playable tracks. Reconnect or download music first.")
-    this.queue = advance({ ...empty(), next, name }, current.key)
+    this.queue = advance({ ...empty(), next, name, source }, current.key)
+    this.removed.clear()
     this.remember(tracks)
     this.failed.clear()
     void this.load(0)
@@ -306,14 +389,30 @@ export class Player {
     const list = back
       ? playable([...this.queue.past].reverse(), this.online, this.status)
       : this.ready
-    const target = list.find((e) => !this.failed.has(e.key))
+    const target = list.find((e) => !this.failed.has(e.song.id))
     if (target) return this.jump(target)
+    if (!back && this.continueLocally()) return
     this.tell("No more playable tracks")
   }
+  private continueLocally() {
+    const songs = continuation(
+      this.queue,
+      shuffle(this.catalog),
+      this.online && !this.failed.size,
+      this.status,
+      new Set([...this.failed, ...this.removed]),
+    )
+    if (!songs.length) return false
+    this.append(songs)
+    this.jump(this.queue.next[this.queue.next.length - songs.length])
+    return true
+  }
   end() {
+    if (!this.loaded) return
+    if (!this.seconds && !this.duration) return this.failedTrack()
     this.failed.clear()
     if (this.ready.length) this.skip()
-    else {
+    else if (!this.continueLocally()) {
       this.playing = false
       this.loaded = ""
       this.seconds = 0
@@ -332,6 +431,7 @@ export class Player {
       else if (this.playing) this.audio.pause()
       else await this.audio.play()
       this.prefetch()
+      void this.fill()
       void this.saveQueue()
     } catch (e) {
       this.tell(e)
@@ -347,6 +447,7 @@ export class Player {
     const item = this.queue.now
     if (!item) return
     const serial = ++this.generation
+    const initial = this.queue
     this.pending = true
     this.loaded = ""
     this.serial++
@@ -361,8 +462,10 @@ export class Player {
         ...(this.session?.android ? this.ready.slice(0, 40) : []),
       ])
       if (serial !== this.generation) return
-      if (this.session?.android) await native("load", tracks, position)
-      else {
+      if (this.session?.android) {
+        this.nativeOrder = tracks.slice(1).map((t) => t.id)
+        await native("load", tracks, position)
+      } else {
         if ("mediaSession" in navigator && typeof MediaMetadata !== "undefined") {
           navigator.mediaSession.metadata = new MediaMetadata({
             title: item.song.title,
@@ -377,7 +480,11 @@ export class Player {
       if (serial !== this.generation) return
       this.loaded = item.key
       this.playing = true
-      this.prefetch()
+      if (this.session?.android && initial !== this.queue) this.updateUpcoming()
+      else {
+        this.prefetch()
+        void this.fill()
+      }
     } catch {
       if (serial === this.generation) this.failedTrack()
     } finally {
@@ -386,12 +493,15 @@ export class Player {
   }
   failedTrack() {
     if (!this.queue.now) return
-    this.failed.add(this.queue.now.key)
+    this.failed.add(this.queue.now.song.id)
     this.loaded = ""
     this.playing = false
-    const next = this.ready.find((e) => this.status[e.song.id] && !this.failed.has(e.key))
-    if (next) this.jump(next)
-    else this.tell("Playback interrupted. Check your connection or try another track.")
+    const next = this.ready.find((e) => this.status[e.song.id] && !this.failed.has(e.song.id))
+    if (this.failed.size < 3) {
+      if (next) return this.jump(next)
+      if (this.continueLocally()) return
+    }
+    this.tell("Playback interrupted. Check your connection or try another track.")
   }
   async poll() {
     if (!this.session?.android || this.polling || this.pending) return
@@ -406,19 +516,22 @@ export class Player {
       }
       if (!state.connected) this.network(false)
       if (!state.id || !this.loaded) return
+      const resumed = !this.playing && state.playing
+      this.playing = state.playing
       if (state.id !== this.loaded) {
         const all = [...this.queue.next, ...this.queue.past]
         const item = all.find((e) => e.key === state.id)
         if (!item) return
         this.loaded = item.key
-        this.queue = advance(this.queue, item.key)
+        this.failed.clear()
+        this.queue = followNative(this.queue, this.nativeOrder, item.key)
         this.lyrics = undefined
         void this.loadLyrics(item.song)
         this.updateUpcoming()
       }
       this.seconds = state.position
       this.duration = state.duration || this.song?.duration || 0
-      this.playing = state.playing
+      if (resumed) void this.fill()
       if (state.error) this.failedTrack()
       else if (state.ended) this.end()
     } catch (e) {

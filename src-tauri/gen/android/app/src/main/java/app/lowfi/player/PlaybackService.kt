@@ -24,6 +24,20 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         player.addListener(object : Player.Listener {
+            // The WebView normally supplies the next batch before the queue ends.
+            // If Android suspends it, keep the last playable item going until it wakes.
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state != Player.STATE_ENDED || !player.playWhenReady) return
+                val last = player.currentMediaItem ?: return
+                Handler(Looper.getMainLooper()).postDelayed({
+                    if (::session.isInitialized && player.playbackState == Player.STATE_ENDED &&
+                        player.playWhenReady && player.currentMediaItem == last && player.duration > 0) {
+                        player.seekToDefaultPosition()
+                        player.play()
+                    }
+                }, 1500)
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 // The WebView can be suspended. Advance here even with the screen locked.
                 Handler(Looper.getMainLooper()).post {
