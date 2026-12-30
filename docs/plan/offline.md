@@ -9,7 +9,7 @@ Open Home immediately from local data. Keep the queue, search, favorites and pla
 | Intent | Behavior | What survives |
 | --- | --- | --- |
 | Download a track, album or playlist | Show progress such as “8 of 12 downloaded”. Offer cancel, retry failed items and remove. Count a track only after checking the complete file is playable. | Keep downloads and metadata in persistent app storage. Removing one collection keeps tracks still saved elsewhere. |
-| Replay recently heard music | Reuse complete cached tracks. Show them under On this device, with a “Cached” label distinct from the download checkmark. | Evict least recently used temporary copies first. Clearing the cache preserves downloads and the queue. |
+| Replay recently heard music | Reuse complete cached tracks. Show them under On this device, with a trailing clock icon distinct from the circled download arrow. | Evict least recently used temporary copies first. Clearing the cache preserves downloads and the queue. |
 | Keep the queue moving | While playing, prefetch the next two missing tracks on allowed connections. Give current playback priority. Recalculate after skip, shuffle or reorder. | Prefetch shares the cache budget. Cancel obsolete work unless also requested as a download. Partial files never count as available offline. |
 
 Group preferences under **Data & storage**. Start with a storage breakdown, cache limit and a cellular prefetch control (Off, 1 or 2 tracks). Keep explicit streaming separate from automatic transfers. Low disk space pauses new downloads with a **Manage storage** action.
