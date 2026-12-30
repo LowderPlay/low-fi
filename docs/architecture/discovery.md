@@ -39,3 +39,7 @@ Use [Navidrome's advertised extensions](https://navidrome.org/docs/developers/su
 For [structured lyrics](https://opensubsonic.github.io/docs/responses/structuredlyrics/), compare playback milliseconds plus the signed offset with line starts. Respect explicit ends and gaps. After seeks and track changes recompute from the media position. Never advance on a wall clock during buffering. Render unsynced text without fabricated timing.
 
 Cache by account, song, language and revision. Save available lyrics alongside downloads and prefetch after audio when bandwidth permits. Missing lyrics and failed requests never delay playback.
+
+## External songs
+
+The server adapter checks for `octoFiesta` version 1 before interpreting `isExternal` or the fallback `ext-{provider}-song-{id}` form. An explicit false wins. The full ID stays opaque. Search, collections, Home and playback share optional song origin metadata. Missing metadata in old account snapshots and checkpoints remains unknown until refreshed by ID. Search prefers library entries within equivalent title and artist matches while retaining every distinct ID. See [continuation](continuation.md) for recording identity and mix ranking.

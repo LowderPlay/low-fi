@@ -28,6 +28,7 @@ export type Item = {
   duration?: number
 }
 export type Song = {
+  origin?: { kind: "library" } | { kind: "external"; provider?: string | null }
   created?: string
   artists?: Credit[]
   genre?: string
@@ -81,4 +82,29 @@ export function instantMix(seed: Song, recommendations: Song[] = []): List {
     coverArt: seed.coverArt,
     tracks: [seed, ...unique(recommendations).filter((s) => s.id && s.title && s.id !== seed.id)],
   }
+}
+
+export function searchSongs(results: Song[]) {
+  const songs = unique(results)
+  const groups = new Map<string, number[]>()
+  songs.forEach((song, index) => {
+    if (!song.origin || !song.artist) return
+    const key = JSON.stringify([song.title.trim().toLowerCase(), song.artist.trim().toLowerCase()])
+    const positions = groups.get(key) ?? []
+    positions.push(index)
+    groups.set(key, positions)
+  })
+  for (const positions of groups.values()) {
+    if (positions.length < 2) continue
+    const matches = positions
+      .map((i) => songs[i])
+      .sort((a, b) => Number(a.origin?.kind === "external") - Number(b.origin?.kind === "external"))
+    positions.forEach((index, i) => (songs[index] = matches[i]))
+  }
+  return songs
+}
+
+export function sourceLabel(origin: Song["origin"]) {
+  if (origin?.kind === "external")
+    return origin.provider ? "External track, " + origin.provider : "External track"
 }

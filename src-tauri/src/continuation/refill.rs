@@ -262,11 +262,8 @@ impl Playback {
             return;
         }
         let seeds = (policy.seeds)(plan, ctx.previous());
-        let missing: Vec<_> = seeds
-            .iter()
-            .filter(|s| !state.neighbors.contains_key(&s.id))
-            .cloned()
-            .collect();
+        let urgent = ctx.ahead.is_empty();
+        let mut sources = state.sources.for_seeds(&seeds);
         let blocked: HashSet<_> = plan
             .queue
             .next
@@ -275,30 +272,20 @@ impl Playback {
             .map(|e| e.song.id.clone())
             .chain(plan.removed.iter().cloned())
             .collect();
-        let existing = seeds
-            .iter()
-            .filter_map(|s| state.neighbors.get(&s.id))
-            .flatten()
-            .any(|(s, _)| !blocked.contains(&s.id));
         let mut canceled = self.cancel.subscribe();
         drop(state);
-        let mut results = vec![];
+        let mut results = super::Neighbors::new();
         let mut fallback = vec![];
-        if let Some(server) = self.server.as_ref().filter(|_| local.is_none()) {
-            use futures_util::{stream, StreamExt};
-            let lookup = stream::iter(missing.into_iter().map(|song| async move {
-                let matches = discovery::neighbors(server, &song).await;
-                (song.id, matches)
-            }))
-            .buffer_unordered(2)
-            .collect::<Vec<_>>();
-            results = tokio::select! { _=canceled.changed()=>return, found=lookup=>found };
-            if !seeds.is_empty()
-                && !existing
-                && !results
-                    .iter()
-                    .flat_map(|(_, m)| m)
-                    .any(|(s, _)| !blocked.contains(&s.id))
+        if let Some(server) = self
+            .server
+            .as_ref()
+            .filter(|_| local.is_none() && !seeds.is_empty())
+        {
+            results = tokio::select! { _=canceled.changed()=>return, found=sources.lookup(server,&seeds,policy.adaptive,urgent,&blocked)=>found };
+            if !results
+                .values()
+                .flatten()
+                .any(|(s, _)| !blocked.contains(&s.id))
             {
                 fallback = tokio::select! { _=canceled.changed()=>return, songs=discovery::random(server)=>songs };
             }
@@ -308,20 +295,24 @@ impl Playback {
             return;
         }
         if state.neighbors.len() + results.len() > 100 {
+            state.sources.retain(&seeds);
             state
                 .neighbors
                 .retain(|id, _| seeds.iter().any(|seed| &seed.id == id));
         }
-        state
-            .neighbors
-            .extend(results.into_iter().filter(|(_, m)| !m.is_empty()));
+        state.sources.merge(sources);
+        state.neighbors.extend(results);
         let mut known: Vec<_> = state
             .catalog
             .values()
             .filter(|s| local.is_none_or(|ids| ids.contains(&s.id)))
             .cloned()
             .collect();
-        known.shuffle(&mut rand::rng());
+        if !policy.adaptive {
+            known.shuffle(&mut rand::rng());
+        } else {
+            known.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        }
         fallback.extend(known);
         let ctx = state.context(local, &fallback);
         let mix = ctx.plan.initial_mix()

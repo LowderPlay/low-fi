@@ -128,3 +128,53 @@ Built the x86-64 debug APK and repeated the [transition benchmark](track-transit
 A temporary Node smoke check with simulated native responses and IndexedDB verified artist fallback, reconnect, stale artwork errors, one write for three rapid revisions and an immediate pause write without a delayed duplicate. All 29 TypeScript and 30 regular Rust tests passed. Formatting, lint, layers, type checks, Clippy and fixture syntax passed.
 
 Both opt-in release benchmarks passed. Across 600 ticks the full and lightweight checkpoint schedules serialized 4,071,000 and 1,362,600 bytes in 49.54 and 16.81 ms respectively. With 50,000 files, median lookup times were 0.025 ms for 100 IDs and 18.895 ms for all IDs. Four concurrent full requests finished in 39.513 ms at the median. Over 32 seconds, the idle listener used 0.098 ms process CPU and eight full reads used 159.255 ms. These host checks overlapped emulator testing.
+
+## Octo-Fiesta recommendations and track labels
+
+The pre-change Rust continuation suite passed 14 tests with the load benchmark ignored. After implementation, `pnpm format`, `pnpm format:check`, `pnpm lint`, `pnpm build`, `pnpm test` (30 passed) and `cargo test --manifest-path src-tauri/Cargo.toml` (37 passed, two release benchmarks ignored) passed.
+
+Using the same fictional seed and empty history, the ordinary sonic-only path chose `library`. With Octo-Fiesta v1 the same `far` seed chose `ext-ytmusic-song-night-drive`. Home preview and instant mix agreed. Counts below cover each preview and its first refill together, sharing the cache.
+
+| Seed | Sonic calls | Radio calls | First selection |
+| --- | ---: | ---: | --- |
+| both | 1 | 1 | `library` with the stronger evidence of its external copy |
+| close | 1 | 1 | `library` at a 0.0493 deficit |
+| far | 1 | 1 | `ext-ytmusic-song-night-drive` at a 0.0507 lead |
+| empty | 1 | 1 | `library` |
+
+Across two urgent starts a stalled radio caused two radio attempts and one sonic lookup, selecting `library` twice. A stalled sonic lookup reversed the counts and selected `ext-ytmusic-song-night-drive` twice. A manual edit during both requests returned only the inserted occurrence. Skipping the duplicate selected Night Drive. Live, remix, longer and unidentified versions remained separate. Classic and the ordinary server made zero supplementary radio calls.
+
+The native loopback and desktop commands produced the same two successors after a playlist, one external followed by one library track. The external seed used one radio call and zero sonic calls. A saved queue without origin metadata gained labels after search, retained repeated occurrence keys through offline advance and kept the unavailable request pending.
+
+With mocked Tauri responses in the production frontend, Chromium at 320, 360 and 1180 pixels exposed “External track, YouTube Music” and “Favorite” in the accessibility tree. The long title truncated without overlapping either icon or the download control. Keyboard checks opened track actions, focused Play next and expanded the player.
+
+Built the x86-64 debug APK with Android Studio's JDK 25. On the API 37 emulator at 360 dp, used `--octo --fast` to search for, favorite, download and play `ext-ytmusic-song-night-drive`. The first successors were `s8`, `s2`, `s3`, `s0` and `s1`. After removing the activity from Recents and locking the screen, checkpoints advanced from 22 past occurrences to 26 and then 30. Each had five upcoming tracks. The last history contained 26 library and four external plays. Media3 showed active playback.
+
+The first build truncated the provider in track actions. Rebuilt with the provider alone on that line. With the reverse mapping removed and Wi-Fi and cellular disabled, reopened the saved queue, found Night Drive offline and verified the complete “YouTube Music” text. Play next followed by Skip played the downloaded selection with its globe and heart. Offline advance continued. A physical phone, TalkBack speech and a deployed Octo-Fiesta server remain untested.
+
+### Personalized scoring adjustment
+
+Raised first-place radio relevance from 0.90 to 0.95, assigned half freshness to unknown external play counts and reduced the library margin from 0.05 to 0.02. The earlier 0.826 sonic match now loses to `ext-ytmusic-song-night-drive` with a reported zero plays. Home preview and instant mix agreed in every case below, with one sonic and one radio request per seed across both paths.
+
+| External play count | Library sonic score | Selected ID |
+| --- | ---: | --- |
+| 0 | 0.921 | `library` |
+| 0 | 0.919 | `ext-ytmusic-song-night-drive` |
+| Unknown | 0.871 | `library` |
+| Unknown | 0.869 | `ext-ytmusic-song-night-drive` |
+
+These comparisons use an empty history and equal affinity. The thresholds change with context. Formatting, format checks, lint, 30 frontend tests and 37 Rust tests passed. Two release benchmarks were ignored. The emulator results above predate this adjustment.
+
+### Android rerun after the scoring adjustment
+
+Rebuilt the x86-64 debug APK and repeated the API 37 test at 360 dp with `--octo --fast`. Favorited, downloaded and started Night Drive, dismissed the activity and locked the screen. Counted completed queue occurrences by origin and suggestion status in the Personalized checkpoint. The first 30 plays again included four external tracks (13.3%). Excluding the manual start left three external recommendations out of 29 (10.3%), unchanged from the earlier sample.
+
+The first 100 generated picks included 88 library and 12 external plays (12%). Both `ext-ytmusic-song-night-drive` and `ext-other-song-window-live` played six times as suggestions. The third external result shares a recording with library track `s8`. This small repeating fixture measures selection frequency in one session, not a typical share for a deployed server.
+
+### Retaining both recommendation sources
+
+The Octo-Fiesta continuation test used an explicit six-track playlist in both directions. After three newer positive listens, an earlier external seed still supplied `ext-ytmusic-song-night-drive` during a library run. An earlier library seed supplied `library` during an external run. Neither seed was the anchor or the transition. Warming the external seed took one radio request. Warming the library seed took one sonic and one radio request. Refills reused these responses without another request for either seed.
+
+Skipping the earlier track or replacing it with a newer listen from the same source yielded `library` and `ext-other-song-weak` respectively for the library and external runs. Reopening the checkpoint with a cold cache reproduced both cross-source selections. These controlled cases test which candidates can win. The preceding 100-pick emulator sample predates this change.
+
+Formatting, format checks and lint passed. All 30 frontend and 38 Rust tests passed, with two release benchmarks ignored.

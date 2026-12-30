@@ -1,8 +1,25 @@
 use super::model::{Entry, Plan, Song};
+use super::recordings::Recordings;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
-pub type Matches = Vec<(Song, f64)>;
+#[derive(Clone)]
+pub enum Evidence {
+    Sonic(f64),
+    Position(usize),
+    Radio(usize),
+}
+impl Evidence {
+    pub fn strength(&self) -> f64 {
+        match *self {
+            Self::Sonic(score) => score,
+            Self::Position(i) => 1. - i.min(24) as f64 / 25.,
+            Self::Radio(i) => 0.95 * (1. - i.min(24) as f64 / 25.),
+        }
+    }
+}
+
+pub type Matches = Vec<(Song, Evidence)>;
 pub type Neighbors = HashMap<String, Matches>;
 
 #[derive(Default)]
@@ -110,22 +127,7 @@ impl Context<'_> {
         if initial {
             return songs;
         }
-        if engine(&self.plan.engine).adaptive && !songs.is_empty() {
-            // Small libraries should rotate through the least recently heard songs.
-            for window in [30, 10, 5, 2, 1] {
-                let played: HashSet<_> = q
-                    .past
-                    .iter()
-                    .rev()
-                    .take(window)
-                    .map(|e| &e.song.id)
-                    .collect();
-                if songs.iter().any(|s| !played.contains(&s.id)) {
-                    songs.retain(|s| !played.contains(&s.id));
-                    break;
-                }
-            }
-        } else if songs.iter().any(|s| !recent.contains(&s.id)) {
+        if songs.iter().any(|s| !recent.contains(&s.id)) {
             songs.retain(|s| !recent.contains(&s.id));
         } else if !self.ahead.is_empty() {
             songs.clear()
@@ -163,6 +165,15 @@ fn classic(ctx: &Context) -> Vec<Song> {
 }
 
 fn personalized(ctx: &Context) -> Vec<Song> {
+    ranked(ctx, Selection::Next)
+}
+
+pub enum Selection {
+    Next,
+    Preview,
+}
+
+pub fn ranked(ctx: &Context, selection: Selection) -> Vec<Song> {
     let p = ctx.plan;
     let seeds = context_seeds(p, ctx.previous());
     let matches = seeds
@@ -170,20 +181,86 @@ fn personalized(ctx: &Context) -> Vec<Song> {
         .filter_map(|s| ctx.neighbors.get(&s.id))
         .flatten()
         .map(|(s, _)| s);
-    let songs = ctx.choices(
-        matches
-            .chain(ctx.fallback)
-            .chain(p.queue.past.iter().map(|e| &e.song))
-            .cloned(),
-        false,
-    );
+    let mut recordings = Recordings::default();
+    let queue = &p.queue;
+    for song in queue
+        .next
+        .iter()
+        .chain([&queue.now])
+        .chain(&queue.past)
+        .map(|e| &e.song)
+        .chain(matches.clone())
+        .chain(ctx.fallback)
+    {
+        recordings.add(song);
+    }
+    let blocked: HashSet<_> = queue
+        .next
+        .iter()
+        .chain([&queue.now])
+        .map(|e| recordings.key(&e.song.id))
+        .chain(p.removed.iter().map(|id| recordings.key(id)))
+        .collect();
+    let skipped: HashSet<_> = p.skipped.iter().map(|id| recordings.key(id)).collect();
+    let mut representatives: HashMap<&str, &Song> = HashMap::new();
+    for song in matches
+        .chain(ctx.fallback)
+        .chain(queue.past.iter().map(|e| &e.song))
+    {
+        let key = recordings.key(&song.id);
+        if !ctx.allowed(song) || blocked.contains(key) {
+            continue;
+        }
+        let best = representatives.entry(key).or_insert(song);
+        if (song.library() && !best.library())
+            || (song.library() == best.library() && song.id < best.id)
+        {
+            *best = song
+        }
+    }
+    let mut songs: Vec<_> = representatives.into_values().collect();
+    for window in [30, 10, 5, 2, 1] {
+        let played: HashSet<_> = queue
+            .past
+            .iter()
+            .rev()
+            .take(window)
+            .map(|e| recordings.key(&e.song.id))
+            .collect();
+        if songs
+            .iter()
+            .any(|s| !played.contains(recordings.key(&s.id)))
+        {
+            songs.retain(|s| !played.contains(recordings.key(&s.id)));
+            break;
+        }
+    }
+    if songs.is_empty() && ctx.ahead.is_empty() && ctx.allowed(&queue.now.song) {
+        songs.push(&queue.now.song)
+    }
+    let mut scores = HashMap::new();
+    for seed in &seeds {
+        for (song, evidence) in ctx.neighbors.get(&seed.id).into_iter().flatten() {
+            if ctx.allowed(song) {
+                let score = scores
+                    .entry((&seed.id, recordings.key(&song.id)))
+                    .or_insert(0.0_f64);
+                *score = score.max(evidence.strength());
+            }
+        }
+    }
     let score = |seed: &Song, candidate: &Song| {
-        ctx.neighbors
-            .get(&seed.id)
-            .and_then(|list| list.iter().find(|(s, _)| s.id == candidate.id))
-            .map(|(_, score)| *score)
+        scores
+            .get(&(&seed.id, recordings.key(&candidate.id)))
+            .copied()
     };
     let previous = ctx.previous();
+    let (retained, recent_plays) = p
+        .enjoyed
+        .split_at(p.enjoyed.len().saturating_sub(Plan::RECENT));
+    let listening_seeds = recent_plays.iter().chain(retained.iter().filter(|seed| {
+        seed.id != previous.id && p.anchor.as_ref().is_none_or(|anchor| anchor.id != seed.id)
+    }));
     let history: Vec<_> = ctx
         .ahead
         .iter()
@@ -196,10 +273,13 @@ fn personalized(ctx: &Context) -> Vec<Song> {
     let rank = |s: &Song| {
         let direct = score(previous, s);
         let anchor = p.anchor.as_ref().and_then(|seed| score(seed, s));
-        let recent: Vec<_> = p.enjoyed.iter().filter_map(|seed| score(seed, s)).collect();
+        let recent: Vec<_> = listening_seeds
+            .clone()
+            .filter_map(|seed| score(seed, s))
+            .collect();
         let related = s.artist().is_some() && s.artist() == previous.artist()
             || s.genre.is_some() && s.genre == previous.genre;
-        let tier = if p.skipped.contains(&s.id) {
+        let tier = if skipped.contains(recordings.key(&s.id)) {
             -1
         } else if direct.is_some() || anchor.is_some() || !recent.is_empty() {
             2
@@ -227,12 +307,17 @@ fn personalized(ctx: &Context) -> Vec<Song> {
             + 0.2
                 * f64::from(s.artist().is_some_and(|id| {
                     ctx.taste.artists.contains(id)
-                        || p.enjoyed.iter().any(|track| track.artist() == Some(id))
+                        || recent_plays.iter().any(|track| track.artist() == Some(id))
                 }))
             + 0.2 * f64::from(ctx.taste.mixes.contains(&s.id))
-            + 0.2 * (s.plays as f64 / 20.).min(1.);
+            + 0.2 * (s.plays.unwrap_or_default() as f64 / 20.).min(1.);
         add(Some(affinity), 0.20);
-        add(Some(1. / (1. + s.plays as f64)), 0.05);
+        let freshness = if s.external() && s.plays.is_none() {
+            0.5
+        } else {
+            1. / (1. + s.plays.unwrap_or_default() as f64)
+        };
+        add(Some(freshness), 0.05);
         let mut value = sum / total;
         if let Some(artist) = s.artist() {
             if Some(artist) == previous.artist() {
@@ -253,15 +338,36 @@ fn personalized(ctx: &Context) -> Vec<Song> {
 
         (tier, value)
     };
-    songs
+    let mut ranked: Vec<_> = songs
         .into_iter()
-        .map(|s| (rank(&s), s))
-        .max_by(|(a, x), (b, y)| {
+        .map(|s| (rank(s), s))
+        .filter(|((tier, _), _)| matches!(selection, Selection::Next) || *tier == 2)
+        .collect();
+    let mut result = vec![];
+    let limit = match selection {
+        Selection::Next => 1,
+        Selection::Preview => 25,
+    };
+    for _ in 0..limit {
+        let compare = |&i: &usize, &j: &usize| {
+            let (a, x) = ranked[i];
+            let (b, y) = ranked[j];
             a.0.cmp(&b.0)
                 .then(a.1.total_cmp(&b.1))
                 .then_with(|| y.id.cmp(&x.id))
-        })
-        .map(|(_, s)| s)
-        .into_iter()
-        .collect()
+        };
+        let Some(best) = (0..ranked.len()).max_by(compare) else {
+            break;
+        };
+        let (tier, score) = ranked[best].0;
+        let index = (0..ranked.len())
+            .filter(|&i| {
+                let (rank, song) = ranked[i];
+                song.library() && rank.0 == tier && rank.1 + 0.02 >= score
+            })
+            .max_by(compare)
+            .unwrap_or(best);
+        result.push(ranked.swap_remove(index).1.clone());
+    }
+    result
 }

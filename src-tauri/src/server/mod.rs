@@ -1,6 +1,7 @@
 //! Subsonic adapter. Only approved endpoint names and resource parameters cross IPC.
 //! Request URLs contain authentication tokens and must never be logged.
 
+mod origin;
 use reqwest::{Client, RequestBuilder, Url};
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
@@ -13,11 +14,21 @@ pub struct Server {
     password: Arc<str>,
     client: Client,
     features: Arc<OnceCell<Features>>,
+    lookups: Arc<tokio::sync::Semaphore>,
 }
 
-struct Features {
+pub struct Features {
     navidrome: bool,
     extensions: Vec<String>,
+}
+
+impl Features {
+    pub fn octo(&self) -> bool {
+        self.extensions.iter().any(|name| name == "octoFiesta")
+    }
+    pub fn sonic(&self) -> bool {
+        self.extensions.iter().any(|name| name == "sonicSimilarity")
+    }
 }
 
 const INVALID: &str = "Check your Subsonic server address.";
@@ -90,6 +101,7 @@ impl Server {
             username: username.trim().to_owned(),
             password: password.into(),
             features: Arc::default(),
+            lookups: Arc::new(tokio::sync::Semaphore::new(2)),
         })
     }
 
@@ -179,7 +191,7 @@ impl Server {
         self.call("ping", json!({})).await
     }
 
-    async fn features(&self) -> Result<&Features, ServerError> {
+    pub async fn features(&self) -> Result<&Features, ServerError> {
         self.features
             .get_or_try_init(|| async {
                 let response = match self.call("getOpenSubsonicExtensions", json!({})).await {
@@ -341,49 +353,63 @@ impl Server {
         artist: Option<&str>,
     ) -> Result<Vec<(Value, Option<f64>)>, ServerError> {
         let features = self.features().await?;
-        if features
-            .extensions
-            .iter()
-            .any(|name| name == "sonicSimilarity")
-        {
-            if let Ok(data) = self
-                .call("getSonicSimilarTracks", json!({"id":id,"count":25}))
-                .await
-            {
-                let songs: Vec<_> = data["sonicMatch"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|item| {
-                        Some((
-                            item.get("entry")?.clone(),
-                            item["similarity"]
-                                .as_f64()
-                                .filter(|n| (0.0..=1.0).contains(n)),
-                        ))
-                    })
-                    .filter(|(song, _)| song["id"].as_str().is_some_and(|s| s != id))
-                    .collect();
-                if !songs.is_empty() {
-                    return Ok(songs);
-                }
+        if features.sonic() {
+            match self.sonic(id).await {
+                Ok(songs) if !songs.is_empty() => return Ok(songs),
+                Err(err) => eprintln!("WARN sonic matches: {err}"),
+                _ => {}
             }
         }
-        let seed = if features.navidrome {
+        self.radio(id, artist).await
+    }
+
+    pub async fn sonic(&self, id: &str) -> Result<Vec<(Value, Option<f64>)>, ServerError> {
+        let _permit = self.lookups.acquire().await.expect("open semaphore");
+        let mut data = self
+            .call("getSonicSimilarTracks", json!({"id":id,"count":25}))
+            .await?;
+        origin::response(&mut data, self.features().await?.octo());
+        Ok(data["sonicMatch"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| {
+                let song = item.get("entry")?;
+                (song["id"].as_str()? != id).then(|| {
+                    (
+                        song.clone(),
+                        item["similarity"]
+                            .as_f64()
+                            .filter(|n| (0.0..=1.0).contains(n)),
+                    )
+                })
+            })
+            .collect())
+    }
+
+    pub async fn radio(
+        &self,
+        id: &str,
+        artist: Option<&str>,
+    ) -> Result<Vec<(Value, Option<f64>)>, ServerError> {
+        let features = self.features().await?;
+        let seed = if features.navidrome || features.octo() {
             id
         } else {
             artist.ok_or("Choose a song with an artist to start radio.")?
         };
-        let data = self
+        let _permit = self.lookups.acquire().await.expect("open semaphore");
+        let mut data = self
             .call("getSimilarSongs2", json!({"id":seed,"count":25}))
             .await?;
-        let songs: Vec<_> = data["similarSongs2"]["song"]
+        origin::response(&mut data, features.octo());
+        Ok(data["similarSongs2"]["song"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|song| song["id"].as_str().is_some_and(|s| s != id))
-            .collect();
-        Ok(songs.into_iter().map(|s| (s.clone(), None)).collect())
+            .map(|s| (s.clone(), None))
+            .collect())
     }
 
     pub fn username(&self) -> &str {
@@ -425,6 +451,33 @@ impl Server {
     }
 
     pub async fn api(&self, method: &str, params: Value) -> Result<Value, ServerError> {
+        let mut result = self.request_api(method, params).await?;
+        if matches!(
+            method,
+            "home"
+                | "getStarred2"
+                | "getAlbum"
+                | "getPlaylist"
+                | "artist"
+                | "getSong"
+                | "getRandomSongs"
+                | "search3"
+                | "getSimilarSongs2"
+                | "getSonicSimilarTracks"
+        ) {
+            let octo = match self.features().await {
+                Ok(features) => features.octo(),
+                Err(err) => {
+                    eprintln!("WARN track origin: {err}");
+                    false
+                }
+            };
+            origin::response(&mut result, octo);
+        }
+        Ok(result)
+    }
+
+    async fn request_api(&self, method: &str, params: Value) -> Result<Value, ServerError> {
         let id = || {
             params["id"]
                 .as_str()

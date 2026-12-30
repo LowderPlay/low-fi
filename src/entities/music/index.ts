@@ -7,6 +7,8 @@ export {
   type Lyric,
   type Status,
   unique,
+  searchSongs,
+  sourceLabel,
   clock,
   activeLine,
   instantMix,

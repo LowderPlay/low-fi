@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Song {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
     pub id: String,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -15,14 +17,33 @@ pub struct Song {
     pub album_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub genre: Option<String>,
-    #[serde(default, rename = "playCount")]
-    pub plays: u64,
+    #[serde(rename = "playCount", skip_serializing_if = "Option::is_none")]
+    pub plays: Option<u64>,
     #[serde(flatten)]
-    extra: HashMap<String, Value>,
+    pub(super) extra: HashMap<String, Value>,
 }
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Origin {
+    Library,
+    External { provider: Option<String> },
+}
+
 impl Song {
+    pub fn external(&self) -> bool {
+        matches!(self.origin, Some(Origin::External { .. }))
+    }
+    pub fn library(&self) -> bool {
+        self.origin == Some(Origin::Library)
+    }
+
     pub fn artist(&self) -> Option<&str> {
-        self.artist_id.as_deref().or(self.artist.as_deref())
+        self.extra
+            .get("artists")
+            .and_then(|artists| artists[0]["musicBrainzId"].as_str())
+            .filter(|id| !id.is_empty())
+            .or(self.artist_id.as_deref())
+            .or(self.artist.as_deref())
     }
     pub fn valid(&self) -> bool {
         !self.id.is_empty() && !self.title.is_empty()
@@ -89,6 +110,8 @@ pub struct Plan {
     pub failed: HashSet<String>,
 }
 impl Plan {
+    pub const RECENT: usize = 3;
+
     pub fn initial_mix(&self) -> bool {
         self.queue.instant()
             && self.queue.next.is_empty()
@@ -105,14 +128,25 @@ impl Plan {
                 self.skipped.clear()
             }
             self.skipped.insert(s.id.clone());
+            if s.origin.is_some() {
+                self.enjoyed.retain(|track| track.id != s.id);
+            }
             if self.anchor.as_ref().is_some_and(|a| a.id == s.id) {
                 self.anchor = None
             }
         } else if heard >= 15. || (!skipped && heard > 0.) {
             self.skipped.remove(&s.id);
             self.enjoyed.push(s.clone());
-            if self.enjoyed.len() > 3 {
-                self.enjoyed.remove(0);
+            // Beyond the recent window, keep only the latest listen of each confirmed origin.
+            for i in (0..self.enjoyed.len().saturating_sub(Self::RECENT)).rev() {
+                let older = &self.enjoyed[i];
+                if older.origin.is_none()
+                    || self.enjoyed[i + 1..]
+                        .iter()
+                        .any(|newer| newer.origin.is_some() && newer.external() == older.external())
+                {
+                    self.enjoyed.remove(i);
+                }
             }
             self.listens = self.listens.saturating_add(1);
         }

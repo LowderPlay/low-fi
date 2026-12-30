@@ -20,12 +20,14 @@
     albumOf: (song: Song) => void
     closeMenu: () => void
   } = $props()
+  const origin = $derived(p.origins.get(s.id) ?? s.origin)
   const queue = $derived(p.downloads)
 </script>
 
 <div class="track sheet-heading">
   <Cover {p} item={s} /><span class="meta">
     <TrackTitle {p} song={s} />{@render byline(s, true)}
+    {#if origin?.kind === "external"}<small>{origin.provider || "External track"}</small>{/if}
   </span><button class="icon" aria-label="Close" onclick={closeMenu}>
     <X />
   </button>

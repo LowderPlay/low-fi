@@ -67,6 +67,9 @@ export class Player {
   }) as typeof defaults
   home = $state.raw<Home>(blank())
   catalog = $state.raw<Song[]>([])
+  origins = $derived(
+    new Map(this.catalog.filter((song) => song.origin).map((song) => [song.id, song.origin])),
+  )
   lists = $state.raw<Record<string, List>>({})
   status = $state.raw<Status>({})
   downloads = $state.raw<Downloads>()
@@ -305,7 +308,13 @@ export class Player {
       )
     }
     const previous = this.catalog.length
-    this.catalog = unique([...this.catalog, ...tracks])
+    const origins = this.origins
+    this.catalog = unique([
+      ...this.catalog,
+      ...tracks.map((song) =>
+        song.origin || !origins.has(song.id) ? song : { ...song, origin: origins.get(song.id) },
+      ),
+    ])
     if (this.catalog.length !== previous) this.scheduleCheck()
     void this.saveCatalog()
   }

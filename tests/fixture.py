@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+OCTO = "--octo" in sys.argv
 DURATION = 1 if "--fast" in sys.argv else 20
 CATALOG = [
     ("Slow Motion", "Lumi", 15),
@@ -67,6 +68,13 @@ def song(index):
 
 def metadata(method, key, query):
     songs = [song(i) for i in range(len(CATALOG))]
+    if OCTO:
+        songs[8]["isrc"] = ["ZZABC2600001"]
+        songs.extend([
+            dict(songs[8], id="ext-ytmusic-song-window-seat", isExternal=True),
+            dict(songs[1], id="ext-ytmusic-song-night-drive", title="Night Drive Through the Mountains Under the December Moon", isExternal=True),
+            dict(songs[8], id="ext-other-song-window-live", title="Window Seat (Live)"),
+        ])
     albums, artists, playlists = [], [], []
     for i, (name, artist_id, cover, year, genre, ids) in enumerate(ALBUMS):
         albums.append(dict(id=f"a{i}", name=name, artist=CATALOG[artist_id][1], artistId=f"r{artist_id}",
@@ -95,7 +103,7 @@ def metadata(method, key, query):
         return {}
     if method == "getOpenSubsonicExtensions":
         return {"openSubsonicExtensions": [{"name": n, "versions": [1]}
-                                           for n in ("sonicSimilarity", "songLyrics", "topSongsByArtistId")]}
+                                           for n in ("sonicSimilarity", "songLyrics", "topSongsByArtistId") + (("octoFiesta",) if OCTO else ())]}
     if method == "getStarred2":
         return {"starred2": {"song": [s for s in songs if s["id"] in STARRED]}}
     if method == "getPlaylists":
@@ -110,6 +118,9 @@ def metadata(method, key, query):
     if method == "getRandomSongs":
         return {"randomSongs": {"song": songs}}
     if method == "getSimilarSongs2":
+        if OCTO:
+            external = [s for s in tracks if s["id"].startswith("ext-")]
+            return {"similarSongs2": {"song": external if key.startswith("ext-") else external + tracks[:3]}}
         return {"similarSongs2": {"song": tracks[:6]}}
     if method == "getSonicSimilarTracks":
         return {"sonicMatch": [{"entry": s, "similarity": 0.95 - i * 0.05}
@@ -222,6 +233,8 @@ if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1", 4853), Fixture) as server:
         server.art = {key: base64.b64decode(raw) for key, raw in art}
         server.ids = {f"s{i}" for i in range(len(CATALOG))}
+        if OCTO:
+            server.ids.update(s["id"] for s in metadata("getRandomSongs", "", {})["randomSongs"]["song"])
         server.tone = subprocess.check_output([
             "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=frequency=440:duration={DURATION}",
             "-af", "volume=0.1", "-codec:a", "libmp3lame", "-b:a", "96k", "-f", "mp3", "-",

@@ -37,3 +37,7 @@ Run `python3 tests/fixture.py --large` for 125 extra artists and albums. Scroll 
 With Now playing enabled under Settings → Playback, expect a `nowPlaying` line when playback starts. Keep the screen off through a track change. Each new track should be reported once. Disable Now playing, leave Scrobble plays on and play another song. Only the qualifying history entry should appear.
 
 Play Slow Motion with adaptive colors enabled and leave Home visible through the next track. Check the fixture log for repeated requests for the missing cover on All That Remains. Expect one failed attempt per connected session even during recommendation updates. Enable artist fallback and check the portrait. Disconnect the fixture, run a search until the app reports Offline, then reconnect. The missing cover should get a fresh attempt.
+
+## Octo-Fiesta
+
+Run `python3 tests/fixture.py --octo` for mixed radio and sonic results. Search for Window Seat. Expect the library song first, an external copy and a separate live version. Search for Night Drive to check truncation, the YouTube Music label, Play next and downloads. Combine with `--fast` for background advance. Leave out `--octo` for the ordinary server.

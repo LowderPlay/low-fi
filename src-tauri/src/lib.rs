@@ -155,6 +155,9 @@ async fn api(state: State<'_, Active>, method: String, params: Value) -> Result<
     let server = session
         .server
         .ok_or_else(|| ApiError::Request("Sign in to refresh your library.".into()))?;
+    if method == "mix" {
+        return Ok(session.media.playback().preview(&server, params).await?);
+    }
     Ok(server.api(&method, params).await?)
 }
 #[tauri::command]

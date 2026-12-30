@@ -212,7 +212,7 @@
         {/if}
         <div class="track">
           <span class="meta">
-            <strong class="title">{now.title}</strong>{@render byline(now, true)}
+            <TrackTitle {p} song={now} expanded />{@render byline(now, true)}
           </span><button
             class="icon active"
             aria-label={p.liked(now) ? "Remove from favorites" : "Favorite"}

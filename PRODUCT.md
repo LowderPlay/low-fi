@@ -38,6 +38,8 @@ Start an instant mix or let any queue play through. Personalized continuation fa
 
 On Android, music can keep advancing with the screen locked or the player window closed. When the connection drops, continue with playable music on the device and keep unavailable requests for later.
 
+On Octo-Fiesta, listeners can see which tracks come from external services. Personalized favors library recordings when matches are close and can continue with external music when it fits better. After listeners enjoy music from both sources, Personalized can draw on both even after several tracks from one source. Playing or queuing a specific version keeps that choice. Complete copies from either source can play offline.
+
 ## Brand Commitments
 
 Low-fi. Clean and concise on small screens.

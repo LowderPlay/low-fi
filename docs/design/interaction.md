@@ -51,3 +51,7 @@ Library and Albums request album metadata in batches of 500. A completed catalog
 ## Continuous listening
 
 Settings → Playback offers Mix engine, Now playing and Scrobble plays. Now playing shares the current track. Scrobble plays records listening history. Listeners can change either sharing option independently. Personalized is the default. Classic preserves the familiar similar-song order. Changing the choice leaves the current track and already queued music in place. Start instant mix plays the selection immediately. Keep user additions before suggestions and preserve manual reordering. When no music can play, offer Retry. Reopening an active session should show the song already playing without interrupting it.
+
+## Track sources
+
+Place a small globe after an external title. Give it the accessible name “External track” followed by the provider when known. Show the provider in plain text in track actions, falling back to “External track”. Keep the globe out of the tab order. Truncate the title before the globe, favorite heart or availability control. Leave library titles unmarked. A download indicator always describes the copy on this device.

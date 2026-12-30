@@ -54,6 +54,7 @@
     personalMixes,
     clock,
     unique,
+    searchSongs,
     type Song,
     type Item,
     type List,
@@ -116,7 +117,7 @@
     remote = $state.raw<{ song?: Song[]; album?: Item[]; artist?: Item[] }>({}),
     searching = $state(false)
   let recent = $state<string[]>([]),
-    recommend = $state.raw<List>(),
+    recommend = $state.raw<List & { engine: string }>(),
     tone = $state("")
   let searchInput = $state<HTMLInputElement>(null!),
     main = $state<HTMLElement>(null!)
@@ -196,7 +197,7 @@
   })
   let matches = $derived(query.trim().toLowerCase())
   let found = $derived(
-    unique([
+    searchSongs([
       ...p.catalog.filter((s) =>
         [s.title, s.album, s.artist].join(" ").toLowerCase().includes(matches),
       ),
@@ -389,13 +390,19 @@
       return
     }
     const song = seed
-    if (recommend?.id !== song.id) recommend = undefined
+    const engine = p.engine
+    if (recommend?.id !== song.id || recommend.engine !== engine) recommend = undefined
     if (!p.online || recommend) return
     let stale = false
-    void api<{ songs: Song[] }>("mix", { id: song.id, artistId: song.artistId })
+    void api<{ songs: Song[] }>("mix", {
+      id: song.id,
+      artistId: song.artistId,
+      origin: song.origin,
+    })
       .then(({ songs }) => {
         if (stale || !songs.length) return
         recommend = {
+          engine,
           id: song.id,
           name: "Based on " + song.title,
           artist: song.artist,

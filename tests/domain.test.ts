@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { activeLine, clock, instantMix } from "../src/entities/music"
+import { activeLine, clock, instantMix, searchSongs, sourceLabel } from "../src/entities/music"
 import { advance, move, playable, empty, entry } from "../src/features/queue"
 const [first, missing, copy, last] = ["a", "b", "a", "c"].map((id) => entry({ id, title: id }))
 test("offline advance preserves skipped songs and duplicate occurrences", () => {
@@ -102,4 +102,22 @@ test("instant mixes are playable immediately and never repeat the seed in the re
   const mix = instantMix(first.song, [last.song, copy.song, last.song, missing.song])
   assert.deepEqual(mix.tracks, [first.song, last.song, missing.song])
   assert.notEqual(mix.id, first.song.id)
+})
+
+test("equivalent search matches favor the library while Play next and offline repeats keep their source", () => {
+  const song = { id: "ext-ytmusic-song-long-id", title: "Lanterns", artist: "Nightfall" }
+  const external = { ...song, origin: { kind: "external", provider: "YouTube Music" } } as const
+  const live = { ...external, id: "live", title: "Lanterns (Live)" }
+  const library = { ...song, id: "local", origin: { kind: "library" } } as const
+  assert.deepEqual(searchSongs([external, live, library]), [library, live, external])
+  assert.equal(sourceLabel(entry(song).song.origin), undefined)
+  assert.equal(sourceLabel(library.origin), undefined)
+  assert.equal(sourceLabel({ kind: "external" }), "External track")
+  const q = { ...empty(), now: first, next: [entry(external), entry(external)] }
+  const restored = JSON.parse(JSON.stringify(q))
+  const ready = playable(restored.next, false, { [external.id]: "downloaded" })
+  const after = advance(restored, ready[0].key)
+  assert.equal(sourceLabel(after.now?.song.origin), "External track, YouTube Music")
+  assert.equal(after.next[0].song.id, external.id)
+  assert.notEqual(after.now?.key, after.next[0].key)
 })
