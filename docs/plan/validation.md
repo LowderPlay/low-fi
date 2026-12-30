@@ -178,3 +178,32 @@ The Octo-Fiesta continuation test used an explicit six-track playlist in both di
 Skipping the earlier track or replacing it with a newer listen from the same source yielded `library` and `ext-other-song-weak` respectively for the library and external runs. Reopening the checkpoint with a cold cache reproduced both cross-source selections. These controlled cases test which candidates can win. The preceding 100-pick emulator sample predates this change.
 
 Formatting, format checks and lint passed. All 30 frontend and 38 Rust tests passed, with two release benchmarks ignored.
+
+## Scrollable player and desktop controls
+
+- Formatting, lint including layer checks, Svelte diagnostics, Clippy and the Vite production build passed. All 30 TypeScript tests passed. Rust reported 38 passed and two ignored.
+- Mounted the player in Chromium with 80 synthetic queue entries and timed lyrics at 1280 × 800, 360 × 740 and 320 × 568. Scrolling revealed the current row below the queue heading. Scrolling up revealed history. Back to player and reopening Queue restored the current row. A simulated touch swipe at 360 × 740 reached the same row. Long lyrics scrolled independently with transport visible.
+- Mouse clicks hid outlines and Tab restored them. Enter opened the queue. The desktop cover occupied 80 of 92 pixels. At 900 and 1280 pixels wide, all four gaps around the cover measured 6 pixels, including the gap to the track text. Wheel input adjusted volume in both directions, respected both limits and recovered from mute. Ctrl-wheel left volume unchanged.
+- These component checks used Chromium. Native Android and desktop WebViews were not exercised in this pass.
+
+## Desktop volume wheel preference
+
+In Chromium, mounted Playback settings and the desktop controls with the player model. Existing settings without a wheel preference defaulted to 5%. Verified keyboard selection, immediate 3% changes, persistence across reload, clamping at both limits with a 25% step and hiding the setting for an Android session. Formatting, lint and the production build passed. All 30 TypeScript tests and 38 active Rust tests passed, with two Rust tests ignored.
+
+## Android Java toolchain
+
+Gradle failed while configuring buildSrc because the Fedora OpenJDK 25 runtime lacked javac. Setting JAVA_HOME to Android Studio’s bundled JDK 25.0.4.1 and using the SDK and NDK from the [build instructions](build.md) produced a universal debug APK. Verified that the APK contained the Low-fi native library for both arm64-v8a and x86_64.
+
+## Personalized skip threshold
+
+- The Rust fixture checked both native advance and player loads. At the default, 14.9 seconds suppressed the seed and 15 seconds retained it. With a 30-second threshold, 15 seconds suppressed it and 30 seconds retained it. A five-second skip qualified at five seconds. A one-second natural finish still qualified. Changing the setting preserved the queue and revision. Rust rejected 0 and 121 seconds.
+- Chromium with mocked Tauri commands at 320, 360 and 1180 pixels verified keyboard selection, persistence after reload, account isolation, Classic visibility and rollback on a rejected change. Native WebViews were not exercised for this setting.
+- Formatting, format checks, lint and the production build passed. All 31 TypeScript and 39 active Rust tests passed. Two release benchmarks were ignored.
+
+## Shared mobile mini-player
+
+At 320 and 360 pixels wide, Chromium component checks with a simulated Android session confirmed matching bar dimensions, cover size, spacing, text and progress on Home and in the queue. Resume, Next and returning to the player from the title worked. Desktop retained one bar at 1280 pixels. Formatting, lint and the production build passed. All 31 TypeScript and 39 active Rust tests passed, with two Rust tests ignored.
+
+## Desktop player bar credits
+
+At 900 and 1280 pixels, Chromium component checks verified that the artist and album links invoked separate navigation callbacks, including Tab and Enter for the album. The title measured 18px and credits 14px. At 360 pixels the text stayed at 15px and 12px and tapping the credits opened the player. These checks used simulated navigation without a server.

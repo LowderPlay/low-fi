@@ -19,7 +19,7 @@ The player supplies the state and callbacks required by downloads. Downloads nev
 
 ## Settings and player gestures
 
-The listening page uses the same navigation history for settings categories and library views. Streaming and download menus share the bitrate selector. Streaming changes apply through the player, while permanent downloads use the account’s download plan. The mini-player metadata is one button. On narrow screens the expanded Player handles upward swipes once its content has reached the bottom. Lyrics and queue rows retain their own scrolling and gestures.
+The listening page uses the same navigation history for settings categories and library views. Streaming and download menus share the bitrate selector. Streaming changes apply through the player, while permanent downloads use the account’s download plan. The main view and narrow queue share the mini-player. Mobile credits stay inside the title button. The wide desktop bar renders the shared artist and album links alongside it. Desktop volume and seek controls stay on the main bar. On narrow screens the expanded Player handles upward swipes once its content has reached the bottom. Lyrics and queue rows retain their own scrolling and gestures.
 
 ## Artist sorting
 
@@ -31,7 +31,7 @@ Library categories, Favorites, Downloads and search results render in batches of
 
 ## Home and artwork
 
-The listening page persists Home and artwork preferences with the other device settings. Turning off Based on current track stops Home mix requests and invalidates pending responses. Playback continuation and server playlists are independent.
+The listening page persists Home, artwork and desktop volume wheel preferences with the other device settings. Turning off Based on current track stops Home mix requests and invalidates pending responses. Playback continuation and server playlists are independent.
 
 HomeRows uses horizontal scroll snapping and mounts the current page and its neighbors. Track selection uses the absolute index in the full section. Favorites and playlists come from the account snapshot. Entering the last Library shuffle page online requests another random batch. Append unseen IDs only if the original list is still current. A failed request leaves existing pages usable.
 

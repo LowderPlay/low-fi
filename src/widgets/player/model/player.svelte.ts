@@ -11,6 +11,7 @@ import {
   files,
   playback,
   type Engine,
+  skipThreshold,
   native,
   historyCommand,
   scrobble,
@@ -50,6 +51,7 @@ const defaults = {
   favoriteRows: 0,
   playlistRows: 4,
   shuffleRows: 8,
+  volumeStep: 5,
   limit: 512,
   mobile: 2,
   cellularRate: 128,
@@ -90,6 +92,7 @@ export class Player {
   pending = false
   engines = $state.raw<Engine[]>([])
   engine = $state("")
+  skipSeconds = $state(15)
   private revision = 0
   private run = 0
   private sequence = 0
@@ -214,7 +217,11 @@ export class Player {
     const share =
       localStorage.getItem(session.key + ":nowPlaying") ??
       localStorage.getItem(session.key + ":scrobbling")
-    await this.configure(localStorage.getItem(session.key + ":engine") || "", share !== "false")
+    await this.configure({
+      engine: localStorage.getItem(session.key + ":engine") || "",
+      nowPlaying: share !== "false",
+      skipSeconds: skipThreshold(localStorage.getItem(session.key + ":skipSeconds")),
+    })
     await this.setScrobbling(localStorage.getItem(session.key + ":scrobbling") !== "false")
     if (password && a.remember && !session.saved)
       this.tell("Could not save your password. Sign in again next time.")
@@ -459,17 +466,23 @@ export class Player {
     }
   }
   private removed = new Set<string>()
-  async configure(engine = this.engine, nowPlaying = this.nowPlaying) {
+  async configure({
+    engine = this.engine,
+    nowPlaying = this.nowPlaying,
+    skipSeconds = this.skipSeconds,
+  } = {}) {
     const session = this.session
     if (!session) return
     const { engines, selected } = await playback<{ engines: Engine[]; selected: string }>(
       session.key,
-      { action: "configure", options: { ...this.settings, engine, nowPlaying } },
+      { action: "configure", options: { ...this.settings, engine, nowPlaying, skipSeconds } },
     )
     if (this.session !== session) return
     this.engines = engines
     this.engine = selected
     this.nowPlaying = nowPlaying
+    this.skipSeconds = skipSeconds
+    localStorage.setItem(session.key + ":skipSeconds", String(skipSeconds))
     localStorage.setItem(session.key + ":nowPlaying", String(nowPlaying))
     localStorage.setItem(session.key + ":engine", selected)
     this.wake()

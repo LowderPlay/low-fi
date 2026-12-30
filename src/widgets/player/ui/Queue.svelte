@@ -18,10 +18,16 @@
     menu: (s: Song, key?: string) => void
   } = $props()
   let list: HTMLDivElement
+  let scroller: HTMLDivElement
+  export function alignCurrent() {
+    const current = list.previousElementSibling
+    if (current)
+      scroller.scrollTop +=
+        current.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 4
+  }
+  const currentKey = $derived(p.queue.now?.key)
   $effect(() => {
-    const key = p.queue.now?.key
-    if (key)
-      void tick().then(() => list?.previousElementSibling?.scrollIntoView({ block: "nearest" }))
+    if (currentKey) alignCurrent()
   })
   function drag(e: PointerEvent, index: number) {
     if (!e.isPrimary || e.button !== 0) return
@@ -30,7 +36,6 @@
     const rows = Array.from(list.children) as HTMLElement[]
     const row = rows[index],
       h = row.offsetHeight
-    const scroller = list.closest(".scroll") as HTMLElement
     const y = e.clientY,
       top = scroller.scrollTop
     let to = index,
@@ -145,7 +150,8 @@
     {/if}
   </div>
 {/snippet}
-<h2>Queue</h2>
-{#each p.queue.past as e (e.key)}{@render item(e)}{/each}
-{#if p.queue.now}{@render item(p.queue.now)}{/if}
-<div bind:this={list}>{#each p.queue.next as e, i (e.key)}{@render item(e, i)}{/each}</div>
+<div class="scroll queue-list" bind:this={scroller}>
+  {#each p.queue.past as e (e.key)}{@render item(e)}{/each}
+  {#if p.queue.now}{@render item(p.queue.now)}{/if}
+  <div bind:this={list}>{#each p.queue.next as e, i (e.key)}{@render item(e, i)}{/each}</div>
+</div>

@@ -24,9 +24,16 @@ use tokio::sync::Mutex;
 pub struct Options {
     engine: String,
     now_playing: bool,
+    skip_seconds: Option<u8>,
     mobile: usize,
     wifi_rate: u64,
     cellular_rate: u64,
+}
+
+impl Options {
+    fn skip_seconds(&self) -> u8 {
+        self.skip_seconds.unwrap_or(15)
+    }
 }
 
 #[derive(Deserialize)]
@@ -288,7 +295,8 @@ impl Playback {
             }
             Command::Configure { mut options } => {
                 options.engine = engine(&options.engine).id.into();
-                if options.mobile > 2
+                if !(1..=120).contains(&options.skip_seconds())
+                    || options.mobile > 2
                     || ![options.wifi_rate, options.cellular_rate]
                         .iter()
                         .all(|r| matches!(r, 0 | 96 | 128 | 192 | 256 | 320))
@@ -385,7 +393,7 @@ impl Playback {
                     let mut old = previous.clone();
                     let changed = plan.queue.now.key != old.queue.now.key;
                     if changed {
-                        old.feedback(heard, skip);
+                        old.feedback(heard, skip, state.options.skip_seconds());
                     }
                     if skip && changed && engine(&plan.engine).adaptive {
                         plan.trim_suggestions()

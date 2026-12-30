@@ -177,7 +177,6 @@ nav button,
 .offline,
 .transport,
 .times,
-.compact,
 .link,
 aside button,
 .inline,
@@ -222,7 +221,7 @@ header h2 {
   height: 11px;
 }
 main,
-.player > .scroll {
+.queue-list {
   padding: 0 18px 24px;
 }
 .offline {
@@ -382,28 +381,59 @@ nav button {
 .player header .meta {
   text-align: center;
 }
-.player nav {
-  border-top: 1px solid var(--line);
-}
-.player nav button {
-  flex-direction: row;
-  gap: 7px;
-  font-size: 14px;
-}
-.player nav svg {
-  width: 19px;
-}
-.player > .scroll {
+.player-pages {
+  container-type: size;
+  scroll-snap-type: y mandatory;
   overflow-x: hidden;
-  min-height: 0;
   flex: 1;
 }
+.player-page,
+.queue-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: auto;
+  scroll-snap-align: start;
+  outline: none;
+}
+.queue-list {
+  flex: 1;
+  overscroll-behavior-y: auto;
+  overflow-x: hidden;
+}
+.queue-heading,
+.player-actions,
+.queue-heading button,
+.player-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+}
+.queue-heading {
+  padding: 8px 18px;
+}
+.player-actions {
+  flex: none;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.queue-heading button,
+.player-actions button {
+  min-height: 48px;
+  font-size: 14px;
+}
+.queue-heading svg,
+.player-actions svg {
+  width: 19px;
+}
 .player .playing {
+  min-height: 0;
   padding: 6px 22px 20px;
 }
 .artwork {
   display: block;
-  width: min(100%, 46dvh);
+  width: min(100%, 46dvh, max(140px, 100cqh - 390px));
   margin: auto auto 15px;
   flex: none;
 }
@@ -457,7 +487,7 @@ input[type="range"] {
 .player .track .cover {
   width: 37px;
 }
-.player .rowmain {
+.player .track .rowmain {
   gap: 8px;
 }
 .player .status {
@@ -487,25 +517,14 @@ input[type="range"] {
   cursor: grabbing;
   color: var(--accent);
 }
-.compact {
-  gap: 5px;
-  margin: 6px 14px;
-  padding: 9px 10px;
-  background: var(--panel);
-  border-radius: 12px;
-}
-.compact .big,
 .mini .big {
   width: 44px;
   height: 44px;
 }
-.compact svg {
-  width: 19px;
-}
 .lines {
   flex: 1;
   min-height: 160px;
-  padding: 23% 0;
+  padding: 24px 0;
 }
 .lines button {
   display: block;
@@ -770,11 +789,18 @@ dialog::backdrop {
     border-radius: 0;
     height: 78px;
     margin: 0;
-    padding: 10px 25px;
+    padding: 6px;
     justify-content: space-between;
   }
   .mini .rowmain {
     max-width: 32%;
+    gap: 6px;
+  }
+  .mini:has(.scrub) strong {
+    font-size: 18px;
+  }
+  .mini:has(.scrub) .meta small {
+    font-size: 14px;
   }
   .mini .transport {
     position: absolute;
@@ -786,8 +812,10 @@ dialog::backdrop {
   .mini .big svg {
     width: 21px;
   }
-  .compact {
-    display: none;
+  .mini .cover {
+    width: auto;
+    height: 100%;
+    flex: none;
   }
   .scroll {
     scrollbar-width: thin;
@@ -1169,4 +1197,10 @@ main .setting > input {
 }
 main .setting > select {
   max-width: 55%;
+}
+
+html.pointer :focus,
+html.pointer .search:focus-within,
+html.pointer label:focus-within {
+  outline: none;
 }

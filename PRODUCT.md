@@ -34,7 +34,7 @@ Long library lists reveal more music as listeners scroll. Listeners can choose h
 
 ## Continuous listening
 
-Start an instant mix or let any queue play through. Personalized continuation favors music that fits the listener’s selection, recent listening and favorites. Classic keeps the original similar-track sequence. The choice applies to every source. Explicit requests always come first.
+Start an instant mix or let any queue play through. Personalized continuation favors music that fits the listener’s selection, recent listening and favorites. Listeners can choose how long they need to listen before skipping a song counts as enjoying it for recommendations. Classic keeps the original similar-track sequence. The choice applies to every source. Explicit requests always come first.
 
 On Android, music can keep advancing with the screen locked or the player window closed. When the connection drops, continue with playable music on the device and keep unavailable requests for later.
 

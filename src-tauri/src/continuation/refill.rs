@@ -121,12 +121,13 @@ impl Playback {
             || state
                 .saved_at
                 .is_none_or(|at| at.elapsed() >= Duration::from_secs(10));
+        let skip_seconds = state.options.skip_seconds();
         let plan = state.plan.as_mut().unwrap();
         if switching || retry {
             plan.failed.clear();
             plan.revision += 1
         }
-        if changed && !plan.advance(&event.key, event.heard, event.skip) {
+        if changed && !plan.advance(&event.key, event.heard, event.skip, skip_seconds) {
             return Err(INVALID.into());
         }
         plan.seconds = event.seconds;

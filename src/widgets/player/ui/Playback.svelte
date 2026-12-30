@@ -10,9 +10,10 @@
     Heart,
     Disc3,
     ChevronDown,
+    ChevronUp,
     Ellipsis,
   } from "@lucide/svelte"
-  import { gesture, reveal } from "../../../shared/lib/gestures"
+  import { gesture, reduced } from "../../../shared/lib/gestures"
   import {
     activeLine,
     clock,
@@ -27,7 +28,6 @@
   import DesktopControls from "./DesktopControls.svelte"
   import Queue from "./Queue.svelte"
 
-  type Panel = "Player" | "Queue" | "Lyrics"
   let {
     p,
     wide,
@@ -51,29 +51,44 @@
     back: () => void
     openList: (list: List) => void
   } = $props()
-  let panel = $state<Panel>("Player")
+  let lyrics = $state(false)
+  let pages = $state<HTMLElement>(null!)
+  let playerPage = $state<HTMLElement>(null!)
+  let queuePage = $state<HTMLElement>(null!)
+  let queueList = $state<ReturnType<typeof Queue>>()
   let lines = $state<HTMLElement>()
   let following = $state(true)
+  const desktopBar = $derived(wide && !p.session?.android)
   const now = $derived(p.song)
   const line = $derived(activeLine(p.lyrics, p.seconds))
   const playingFrom = $derived(
     p.queue.source ? p.lists[p.queue.source.kind + ":" + p.queue.source.id] : undefined,
   )
   const skipGesture = { right: () => p.skip(true), left: () => p.skip() }
-  function show(to: Panel) {
-    panel = to
+  async function show(queue = false) {
     expanded = true
-    following = true
+    await tick()
+    if (!pages) return
+    const target = queue ? queuePage : playerPage
+    target.focus({ preventScroll: true })
+    pages.scrollTo({
+      top: queue ? pages.scrollHeight : 0,
+      behavior: reduced() ? "instant" : "smooth",
+    })
   }
   $effect(() => {
     const i = line
-    if (panel === "Lyrics" && following && i >= 0 && (expanded || wide))
-      void tick().then(() =>
-        lines?.children[i]?.scrollIntoView({
-          block: "center",
-          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-        }),
-      )
+    if (lyrics && following && i >= 0 && lines) {
+      const current = lines.children[i]
+      if (current)
+        lines.scrollBy({
+          top:
+            current.getBoundingClientRect().top -
+            lines.getBoundingClientRect().top +
+            (current.clientHeight - lines.clientHeight) / 2,
+          behavior: reduced() ? "instant" : "smooth",
+        })
+    }
   })
 </script>
 
@@ -88,161 +103,191 @@
     <SkipForward fill="currentColor" />
   </button>
 {/snippet}
-{#if now}
+{#snippet playerBar(now: Song, inQueue = false)}
   <div
     class="mini"
     role="group"
-    {@attach gesture({ ...skipGesture, up: () => show("Player") })}
+    {@attach gesture({ ...skipGesture, up: () => show() })}
     style:--position={(100 * p.seconds) / (p.duration || 1) + "%"}
   >
     <div class="rowmain">
       <Cover {p} item={now} /><span class="meta">
-        <button class="hit" onclick={() => show("Player")}>
+        <button class="hit" onclick={() => show()}>
           <TrackTitle {p} song={now} />
-          <small>
-            {[
-              credits(now)
-                .map((artist) => artist.name)
-                .join(", "),
-              (wide || !now.artist) && now.album,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </small>
+          {#if !desktopBar}
+            <small>
+              {[
+                credits(now)
+                  .map((artist) => artist.name)
+                  .join(", "),
+                (wide || !now.artist) && now.album,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </small>
+          {/if}
         </button>
+        {#if desktopBar}{@render byline(now, true)}{/if}
       </span>
     </div>
     {#if wide}
       <div class="transport">{@render controls()}</div>
-      {#if !p.session?.android}
-        <DesktopControls {p} queue={() => show("Queue")} />
-      {:else}
-        <button class="icon" aria-label="Open queue" onclick={() => show("Queue")}>
-          <ListMusic />
-        </button>
-      {/if}
     {:else}
       <button class="icon" aria-label={p.playing ? "Pause" : "Resume"} onclick={() => p.toggle()}>
         {#if p.playing}<Pause fill="currentColor" />{:else}<Play fill="currentColor" />{/if}
       </button><button class="icon" aria-label="Next" onclick={() => p.skip()}>
         <SkipForward fill="currentColor" />
       </button>
-      {#if !p.session?.android}
-        <DesktopControls {p} queue={() => show("Queue")} />
-      {/if}
+    {/if}
+    {#if !p.session?.android && !inQueue}
+      <DesktopControls {p} queue={() => show(true)} />
+    {:else if wide}
+      <button class="icon" aria-label="Open queue" onclick={() => show(true)}>
+        <ListMusic />
+      </button>
     {/if}
   </div>
-{/if}
+{/snippet}
+{#if now}{@render playerBar(now)}{/if}
 {#if !wide}<nav>{@render navigation()}</nav>{/if}
 {#if now && (wide || expanded)}
   <section class="player" bind:this={playerSheet}>
-    <header {@attach gesture({ down: wide ? undefined : back })}>
-      {#if !wide}
-        <button class="icon" aria-label="Collapse" onclick={back}><ChevronDown /></button>
-      {/if}<span class="meta">
-        <small>Playing from</small>
-        {#if playingFrom}
-          {const list = $derived(playingFrom)}
-          <a
-            class="entity"
-            href={"#" + list.kind + "/" + encodeURIComponent(list.id)}
-            onclick={(e) => {
-              e.preventDefault()
-              openList(list)
-            }}
-          >
-            <strong>{list.name}</strong>
-          </a>
-        {:else}
-          <strong>{p.queue.name}</strong>
-        {/if}
-      </span><button class="icon" aria-label="Track options" onclick={() => menu(now!)}>
-        <Ellipsis />
-      </button>
-    </header>
-    {#if panel === "Queue"}
-      <div class="scroll" {@attach reveal(panel)}><Queue {p} {menu} {artist} /></div>
-      <div class="compact">
-        <span class="meta">
-          <TrackTitle {p} song={now} />{@render byline(now, true)}
-        </span>{@render controls()}
-      </div>
-    {:else}
+    <div
+      class="player-pages scroll"
+      bind:this={pages}
+      onscroll={() => {
+        if (pages.scrollTop === 0) queueList?.alignCurrent()
+      }}
+    >
       <div
-        class="playing scroll"
-        {@attach reveal(panel)}
-        {@attach gesture({ up: !wide && panel === "Player" ? () => show("Queue") : undefined })}
+        class="player-page"
+        bind:this={playerPage}
+        tabindex="-1"
+        onwheel={(event) => {
+          if (
+            event.ctrlKey ||
+            event.deltaY <= 0 ||
+            pages.scrollTop ||
+            (event.target as Element).closest(".lines")
+          )
+            return
+          if (playerPage.scrollTop + playerPage.clientHeight >= playerPage.scrollHeight - 1) {
+            event.preventDefault()
+            void show(true)
+          }
+        }}
       >
-        {#if panel === "Player"}
-          <button
-            class="artwork"
-            aria-label="Track options"
-            onclick={() => menu(now!)}
-            {@attach gesture({ ...skipGesture, down: wide ? undefined : back })}
-          >
-            <Cover {p} item={now} large />
-          </button>
-        {:else}
-          <div
-            class={["lines", "scroll", { synced: p.lyrics?.synced }]}
-            role="group"
-            bind:this={lines}
-            onwheel={() => (following = false)}
-            ontouchmove={() => (following = false)}
-          >
-            {#each p.lyrics?.line || [] as l, i}
-              <button
-                disabled={!p.lyrics?.synced || l.start == null}
-                aria-current={line === i ? "true" : undefined}
-                class={{ active: line === i }}
-                onclick={() => {
-                  p.seek(((l.start || 0) - (p.lyrics?.offset || 0)) / 1000)
-                  following = true
+        <header {@attach gesture({ down: wide ? undefined : back })}>
+          {#if !wide}
+            <button class="icon" aria-label="Collapse" onclick={back}><ChevronDown /></button>
+          {/if}<span class="meta">
+            <small>Playing from</small>
+            {#if playingFrom}
+              {const list = $derived(playingFrom)}
+              <a
+                class="entity"
+                href={"#" + list.kind + "/" + encodeURIComponent(list.id)}
+                onclick={(e) => {
+                  e.preventDefault()
+                  openList(list)
                 }}
               >
-                {l.value}
-              </button>
+                <strong>{list.name}</strong>
+              </a>
             {:else}
-              <p>Lyrics unavailable for this track.</p>
-            {/each}
-          </div>
-          {#if !following && p.lyrics?.synced}
-            <button class="link" onclick={() => (following = true)}>Follow lyrics</button>
-          {/if}
-        {/if}
-        <div class="track">
-          <span class="meta">
-            <TrackTitle {p} song={now} expanded />{@render byline(now, true)}
-          </span><button
-            class="icon active"
-            aria-label={p.liked(now) ? "Remove from favorites" : "Favorite"}
-            aria-pressed={p.liked(now)}
-            onclick={() => p.favorite(now!)}
-          >
-            <Heart fill={p.liked(now) ? "currentColor" : "none"} />
+              <strong>{p.queue.name}</strong>
+            {/if}
+          </span><button class="icon" aria-label="Track options" onclick={() => menu(now!)}>
+            <Ellipsis />
           </button>
+        </header>
+        <div class="playing">
+          {#if !lyrics}
+            <button
+              class="artwork"
+              aria-label="Track options"
+              onclick={() => menu(now!)}
+              {@attach gesture({ ...skipGesture, down: wide ? undefined : back })}
+            >
+              <Cover {p} item={now} large />
+            </button>
+          {:else}
+            <div
+              class={["lines", "scroll", { synced: p.lyrics?.synced }]}
+              role="group"
+              bind:this={lines}
+              onwheel={() => (following = false)}
+              ontouchmove={() => (following = false)}
+            >
+              {#each p.lyrics?.line || [] as l, i}
+                <button
+                  disabled={!p.lyrics?.synced || l.start == null}
+                  aria-current={line === i ? "true" : undefined}
+                  class={{ active: line === i }}
+                  onclick={() => {
+                    p.seek(((l.start || 0) - (p.lyrics?.offset || 0)) / 1000)
+                    following = true
+                  }}
+                >
+                  {l.value}
+                </button>
+              {:else}
+                <p>Lyrics unavailable for this track.</p>
+              {/each}
+            </div>
+            {#if !following && p.lyrics?.synced}
+              <button class="link" onclick={() => (following = true)}>Follow lyrics</button>
+            {/if}
+          {/if}
+          <div class="track">
+            <span class="meta">
+              <TrackTitle {p} song={now} expanded />{@render byline(now, true)}
+            </span><button
+              class="icon active"
+              aria-label={p.liked(now) ? "Remove from favorites" : "Favorite"}
+              aria-pressed={p.liked(now)}
+              onclick={() => p.favorite(now!)}
+            >
+              <Heart fill={p.liked(now) ? "currentColor" : "none"} />
+            </button>
+          </div>
+          <input
+            aria-label="Seek"
+            type="range"
+            min="0"
+            max={p.duration || 1}
+            value={p.seconds}
+            step=".1"
+            onchange={(e) => p.seek(+e.currentTarget.value)}
+          />
+          <div class="times">
+            <small>{clock(p.seconds)}</small><small>{clock(p.duration)}</small>
+          </div>
+          <div class="transport">{@render controls()}</div>
+          <div class="player-actions">
+            <button
+              class={{ active: lyrics }}
+              aria-pressed={lyrics}
+              onclick={() => {
+                lyrics = !lyrics
+                following = true
+              }}
+            >
+              <MicVocal />Lyrics
+            </button>
+            <button onclick={() => show(true)}><ListMusic />Queue<ChevronDown /></button>
+          </div>
         </div>
-        <input
-          aria-label="Seek"
-          type="range"
-          min="0"
-          max={p.duration || 1}
-          value={p.seconds}
-          step=".1"
-          onchange={(e) => p.seek(+e.currentTarget.value)}
-        />
-        <div class="times"><small>{clock(p.seconds)}</small><small>{clock(p.duration)}</small></div>
-        <div class="transport">{@render controls()}</div>
       </div>
-    {/if}
-    <nav>
-      {#each ["Player", "Lyrics", "Queue"] as t, i}
-        {const Icon = $derived([Play, MicVocal, ListMusic][i])}
-        <button class={{ active: panel === t }} onclick={() => show(t as Panel)}>
-          <Icon />{t}
-        </button>
-      {/each}
-    </nav>
+      <div class="queue-page" bind:this={queuePage} tabindex="-1">
+        <div class="queue-heading">
+          <h2>Queue</h2>
+          <button onclick={() => show()}>Back to player<ChevronUp /></button>
+        </div>
+        <Queue {p} {menu} {artist} bind:this={queueList} />
+        {#if !wide}{@render playerBar(now, true)}{/if}
+      </div>
+    </div>
   </section>
 {:else if wide}
   <section class="empty">

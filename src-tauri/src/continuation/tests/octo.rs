@@ -484,3 +484,57 @@ async fn enjoyed_tracks_keep_cached_matches_across_a_run_from_the_other_source()
         fs::remove_dir_all(root).await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn skip_threshold_applies_to_native_advance_and_player_loads() {
+    let (root, media, _, _) = octo(true).await;
+    let settings = |seconds: Option<u8>| {
+        json!({"action":"configure","options":{
+            "engine":"personalized","skipSeconds":seconds,"nowPlaying":false,
+            "mobile":0,"wifiRate":0,"cellularRate":128
+        }})
+    };
+    for native in [true, false] {
+        for (limit, heard, skip, expected) in [
+            (None, 14.9, true, "ext-other-song-weak"),
+            (None, 15., true, "library"),
+            (Some(5), 5., true, "library"),
+            (Some(30), 15., true, "ext-other-song-weak"),
+            (Some(30), 30., true, "library"),
+            (Some(30), 1., false, "library"),
+        ] {
+            let mut q = queue(2);
+            q["now"]["song"]["id"] = json!("library-seed");
+            q["next"][0]["song"] = json!({"id":"ext-other-song-run-1","title":"Drift","artistId":"a5","origin":{"kind":"external"}});
+            let run = start(&media, q.clone()).await;
+            let before = read(&media).await;
+            command(&media, settings(limit)).await;
+            assert_eq!(read(&media).await, before);
+            let mut tick = event(&run, "key1", 1);
+            if native {
+                tick["skip"] = json!(skip);
+                tick["heard"] = json!(heard);
+            } else {
+                q["past"] = json!([q["now"]]);
+                q["now"] = q["next"][0].take();
+                q["next"] = json!([]);
+                tick["run"] = command(
+                    &media,
+                    json!({"action":"start","queue":q,"reset":false,
+                    "seconds":0,"removed":[],"heard":heard,"skip":skip}),
+                )
+                .await;
+            }
+            let batch = command(&media, json!({"action":"tick","event":tick})).await;
+            assert_eq!(
+                batch["tracks"][0]["songId"], expected,
+                "native={native}, limit={limit:?}, heard={heard}, skip={skip}"
+            );
+        }
+    }
+    for invalid in [0, 121] {
+        let request = serde_json::from_value(settings(Some(invalid))).unwrap();
+        assert!(media.playback().command(&media, request).await.is_err());
+    }
+    fs::remove_dir_all(root).await.unwrap();
+}

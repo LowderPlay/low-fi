@@ -118,12 +118,12 @@ impl Plan {
             && self.queue.past.is_empty()
             && !self.queue.now.suggested
     }
-    pub fn feedback(&mut self, heard: f64, skipped: bool) {
+    pub fn feedback(&mut self, heard: f64, skipped: bool, skip_seconds: u8) {
         let s = &self.queue.now.song;
         if self.failed.contains(&s.id) {
             return;
         }
-        if skipped && heard < 15. {
+        if skipped && heard < f64::from(skip_seconds) {
             if self.skipped.len() >= 30 {
                 self.skipped.clear()
             }
@@ -134,7 +134,7 @@ impl Plan {
             if self.anchor.as_ref().is_some_and(|a| a.id == s.id) {
                 self.anchor = None
             }
-        } else if heard >= 15. || (!skipped && heard > 0.) {
+        } else if heard > 0. {
             self.skipped.remove(&s.id);
             self.enjoyed.push(s.clone());
             // Beyond the recent window, keep only the latest listen of each confirmed origin.
@@ -151,12 +151,12 @@ impl Plan {
             self.listens = self.listens.saturating_add(1);
         }
     }
-    pub fn advance(&mut self, key: &str, heard: f64, skip: bool) -> bool {
+    pub fn advance(&mut self, key: &str, heard: f64, skip: bool, skip_seconds: u8) -> bool {
         if self.queue.now.key == key {
             return true;
         }
         if let Some(i) = self.queue.next.iter().position(|e| e.key == key) {
-            self.feedback(heard, skip);
+            self.feedback(heard, skip, skip_seconds);
             let next = self.queue.next.remove(i);
             self.queue
                 .past

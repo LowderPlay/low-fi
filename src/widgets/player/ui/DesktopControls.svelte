@@ -30,6 +30,14 @@
     max="1"
     step=".01"
     bind:value={volume}
+    onwheel={(event) => {
+      if (event.ctrlKey || !event.deltaY) return
+      event.preventDefault()
+      const slider = event.currentTarget
+      if (event.deltaY < 0) slider.stepUp(p.settings.volumeStep)
+      else slider.stepDown(p.settings.volumeStep)
+      volume = slider.valueAsNumber
+    }}
   />
   <button class="icon" aria-label="Open queue" onclick={queue}><ListMusic /></button>
 </div>

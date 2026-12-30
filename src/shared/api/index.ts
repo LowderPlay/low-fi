@@ -20,6 +20,11 @@ export const disconnect = (forget: boolean) => invoke<void>("disconnect", { forg
 
 export const playback = <T>(account: string, command: object) =>
   invoke<T>("playback", { account, command })
+export const skipThresholds = [1, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120]
+export function skipThreshold(stored: string | null) {
+  const seconds = Number(stored)
+  return skipThresholds.includes(seconds) ? seconds : 15
+}
 export type Engine = { id: string; label: string }
 export type Device = {
   heard?: number
