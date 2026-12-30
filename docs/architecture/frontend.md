@@ -19,6 +19,8 @@ The player supplies the state and callbacks required by downloads. Downloads nev
 
 ## Settings and player gestures
 
+Vite exposes the version from the Tauri configuration to Settings at build time. The Tauri opener plugin handles the GitHub link outside the player. Its URL permission is limited to the project repository.
+
 The listening page uses the same navigation history for settings categories and library views. Streaming and download menus share the bitrate selector. Streaming changes apply through the player, while permanent downloads use the account’s download plan. The main view and narrow queue share the mini-player. Mobile credits stay inside the title button. The wide desktop bar renders the shared artist and album links alongside it. Desktop volume and seek controls stay on the main bar. On narrow screens the expanded Player handles upward swipes once its content has reached the bottom. Lyrics and queue rows retain their own scrolling and gestures.
 
 ## Artist sorting

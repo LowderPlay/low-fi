@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte"
   import {
+    ExternalLink,
     House,
     Search,
     LibraryBig,
@@ -1195,6 +1196,17 @@
               <ChevronRight />
             </button>
           {/each}
+          <a
+            class="setting entity"
+            href="https://github.com/LowderPlay/low-fi"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <ExternalLink />
+            <span class="meta">
+              Low-fi on GitHub<small>Version {import.meta.env.VITE_APP_VERSION}</small>
+            </span>
+          </a>
         {:else if page === "Account"}
           <h3>{p.account.user}</h3>
           <small class="facts">{p.account.base}</small>

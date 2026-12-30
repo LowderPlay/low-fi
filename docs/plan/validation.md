@@ -213,3 +213,7 @@ At 900 and 1280 pixels, Chromium component checks verified that the artist and a
 Formatting, layer checks, lint, svelte-check, Clippy and the Vite production build passed. All 34 TypeScript tests passed, including daily seed rotation, partial and total request failure, external priority, artist limits, play counts and independent mix switches. Rust passed 39 tests with two ignored.
 
 Headless Chromium at 320 and 1180 pixels used simulated Tauri responses. Opened Discover Daily and verified the suggested track. The daily and current-track cards shared one preview request. Changed individual switches by keyboard, reloaded and verified that the other personal NaviBeat playlist remained visible, a shared playlist had no switch and the cached daily card required no request. Disabling every card restored Recently added and preserved the hidden playlist under Playlists. No physical device or live Octo-Fiesta server was used for this check.
+
+## Settings version and GitHub link
+
+Formatting, lint, production build and all 34 TypeScript tests passed. Rust passed 39 tests with two ignored. At 320 and 1180 pixels, headless Chromium displayed the configured version (0.1.0) without overflow. Activating the link with Enter sent the exact repository URL through the opener plugin’s click handler to simulated Tauri IPC. Native browser launch remains untested.

@@ -1,6 +1,8 @@
 import { defineConfig } from "vite"
 import { svelte } from "@sveltejs/vite-plugin-svelte"
+import { version } from "./src-tauri/tauri.conf.json"
 export default defineConfig({
+  define: { "import.meta.env.VITE_APP_VERSION": JSON.stringify(version) },
   plugins: [svelte()],
   server: {
     port: 1420,
