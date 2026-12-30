@@ -1,6 +1,8 @@
-# Low-fi design and research
+# Low-fi
 
 Read the [product brief](../PRODUCT.md) first.
+- [Build and run](plan/build.md) · [Implementation plan](plan/implementation.md) · [Validation results](plan/validation.md)
+- [Playback and storage](architecture/playback.md) · [Test server](../tests/README.md)
 
 - [Design](design/interaction.md) · [Interactive mockups](design/mockups.html) · [Streaming app references](design/references.md) · [Asset credits](design/credits.md)
 - [Architecture](architecture/discovery.md) · Subsonic, Navidrome, AudioMuse-AI and NaviBeat

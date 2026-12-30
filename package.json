@@ -1,0 +1,35 @@
+{
+  "name": "low-fi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "tauri": "tauri",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "tsx --test tests/*.test.ts",
+    "lint": "oxlint src tests && pnpm check && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+    "format": "oxfmt --write src tests && cargo fmt --manifest-path src-tauri/Cargo.toml",
+    "format:check": "oxfmt --check src tests && cargo fmt --manifest-path src-tauri/Cargo.toml --check"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@lucide/svelte": "^1.90.0",
+    "@tauri-apps/api": "^2.13.0",
+    "idb-keyval": "^6.2.2",
+    "svelte": "^5.63.1"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6.2.4",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0",
+    "svelte-check": "^4.8.2",
+    "tsx": "^4.23.18",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  },
+  "packageManager": "pnpm@11.5.2"
+}

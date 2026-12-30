@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.low_fi" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">#141518</item>
+        <item name="android:colorAccent">#FF9367</item>
+    </style>
+</resources>

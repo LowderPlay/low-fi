@@ -1,0 +1,430 @@
+import { get, set } from "idb-keyval"
+import { invoke } from "@tauri-apps/api/core"
+import { api, connect, files, native, type Account, type Session } from "./api"
+import {
+  empty,
+  entry,
+  advance,
+  move,
+  playable,
+  unique,
+  upcoming,
+  shuffle,
+  type Home,
+  type List,
+  type Song,
+  type Entry,
+  type Queue,
+  type Lyric,
+  type Status,
+} from "./domain"
+
+const defaults = { accent: "#ff9367", adaptive: true, limit: 512, mobile: 2 }
+const blank = (): Home => ({ songs: [], favorites: [], albums: [], recent: [], playlists: [] })
+export class Player {
+  session = $state.raw<Session>()
+  account = $state<Account>(
+    JSON.parse(localStorage.getItem("account") || "null") || { user: "", base: "", remember: true },
+  )
+  settings = $state({
+    ...defaults,
+    ...JSON.parse(localStorage.getItem("settings") || "{}"),
+  }) as typeof defaults
+  home = $state.raw<Home>(blank())
+  catalog = $state.raw<Song[]>([])
+  lists = $state.raw<Record<string, List>>({})
+  status = $state.raw<Status>({})
+  busy = $state.raw<string[]>([])
+  online = $state(false)
+  metered = true
+  notice = $state("")
+  timer = 0
+  queue = $state.raw<Queue>(empty())
+  song = $derived(this.queue.now?.song)
+  playing = $state(false)
+  seconds = $state(0)
+  duration = $state(0)
+  lyrics = $state.raw<Lyric>()
+  audio = new Audio()
+  loaded = ""
+  generation = 0
+  pending = false
+  private serial = 0
+  private polling = false
+  private refreshing = false
+  private failed = new Set<string>()
+  private covers = new Map<string, Promise<string>>()
+  constructor() {
+    this.audio.onended = () => this.end()
+    this.audio.ontimeupdate = () => {
+      this.seconds = this.audio.currentTime
+    }
+    this.audio.onloadedmetadata = () => {
+      if (Number.isFinite(this.audio.duration)) this.duration = this.audio.duration
+    }
+    this.audio.onerror = () => {
+      if (this.loaded) this.failedTrack()
+    }
+    this.audio.onplaying = () => {
+      this.playing = true
+    }
+    this.audio.onpause = () => {
+      this.playing = false
+    }
+  }
+  tell(error: unknown) {
+    this.notice = typeof error === "string" ? error : "Could not finish that action. Try again."
+    clearTimeout(this.timer)
+    this.timer = window.setTimeout(() => (this.notice = ""), 4000)
+  }
+  async login(password?: string) {
+    const a = this.account
+    const session = await connect(a, password)
+    if (this.session) {
+      this.generation++
+      this.loaded = ""
+      this.audio.pause()
+      if (session.android) await native("stop")
+      this.playing = false
+      this.covers.clear()
+    }
+    this.session = session
+    if (password && a.remember && !session.saved)
+      this.tell("Could not save your password. Sign in again next time.")
+    localStorage.setItem("account", JSON.stringify(a))
+    this.online = session.online && navigator.onLine
+    const data = await get<{ home: Home; catalog: Song[]; lists: Record<string, List> }>(
+      session.key,
+    )
+    if (data) {
+      this.home = data.home
+      this.catalog = data.catalog
+      this.lists = data.lists
+    }
+    const saved = await get<{ queue: Queue; seconds: number }>(session.key + ":queue")
+    if (saved) {
+      this.queue = saved.queue
+      this.seconds = saved.seconds
+      this.duration = this.song?.duration || 0
+    }
+    await files("limit", [], this.settings.limit)
+    await this.check()
+    if (session.android) await this.poll()
+    if (this.song) void this.loadLyrics(this.song)
+    if (session.online) void this.refresh()
+    if (!session.android && "mediaSession" in navigator) {
+      navigator.mediaSession.setActionHandler("play", () => {
+        if (!this.playing) void this.toggle()
+      })
+      navigator.mediaSession.setActionHandler("pause", () => {
+        if (this.playing) void this.toggle()
+      })
+      navigator.mediaSession.setActionHandler("nexttrack", () => this.skip())
+      navigator.mediaSession.setActionHandler("previoustrack", () => this.skip(true))
+    }
+  }
+  async logout() {
+    if (this.session?.android) await native("stop")
+    this.audio.pause()
+    await this.saveQueue()
+    await invoke("disconnect", { forget: this.session?.saved || false })
+    localStorage.removeItem("account")
+    location.reload()
+  }
+  saveQueue() {
+    if (this.session)
+      return set(this.session.key + ":queue", { queue: this.queue, seconds: this.seconds })
+  }
+  saveCatalog() {
+    if (this.session)
+      return set(this.session.key, { home: this.home, catalog: this.catalog, lists: this.lists })
+  }
+  remember(tracks: Song[]) {
+    this.catalog = unique([...this.catalog, ...tracks])
+    void this.saveCatalog()
+  }
+  async refresh() {
+    if (this.refreshing || !this.session?.online) return
+    this.refreshing = true
+    try {
+      const h = await api<Partial<Home>>("home")
+      this.home = { ...this.home, ...h }
+      this.remember([...this.home.favorites, ...this.home.songs])
+      this.network(true)
+    } catch (e) {
+      this.network(false)
+      if (!this.catalog.length || !String(e).includes("Cannot reach")) this.tell(e)
+    } finally {
+      this.refreshing = false
+    }
+  }
+  network(on: boolean) {
+    const up = on && !!this.session?.online
+    if (this.online === up) return
+    this.online = up
+    this.updateUpcoming()
+    if (up) {
+      this.covers.clear()
+      if (this.song) void this.loadLyrics(this.song)
+    }
+  }
+  async check() {
+    if (!this.session) return
+    const ids = unique([
+      ...this.catalog,
+      ...this.queue.next.map((e) => e.song),
+      ...(this.song ? [this.song] : []),
+    ]).map((s) => s.id)
+    const status = await files<Status>("status", ids)
+    if (JSON.stringify(status) !== JSON.stringify(this.status)) {
+      this.status = status
+      if (!this.online) this.updateUpcoming()
+    }
+  }
+  cover(id: string) {
+    if (!this.covers.has(id))
+      this.covers.set(
+        id,
+        files<string[]>("covers", [id]).then((a) => a[0]),
+      )
+    return this.covers.get(id)!
+  }
+  async pin(song: Song, remove = false) {
+    if (this.busy.includes(song.id)) return
+    this.busy = [...this.busy, song.id]
+    try {
+      await files(remove ? "remove" : "download", [song.id])
+      this.remember([song])
+      await this.check()
+      if (!remove) void this.loadLyrics(song)
+    } catch (e) {
+      this.tell(e)
+    } finally {
+      this.busy = this.busy.filter((x) => x !== song.id)
+    }
+  }
+  async favorite(song: Song) {
+    const old = this.home.favorites
+    const liked = old.some((s) => s.id === song.id)
+    try {
+      await api(liked ? "unstar" : "star", { id: song.id })
+      this.home = {
+        ...this.home,
+        favorites: liked ? old.filter((s) => s.id !== song.id) : [song, ...old],
+      }
+      this.remember([song])
+    } catch (e) {
+      this.tell(e)
+    }
+  }
+  async loadLyrics(song: Song) {
+    const key = this.session?.key + ":lyrics:" + song.id
+    let data = await get<Lyric>(key)
+    if (this.song?.id === song.id) this.lyrics = data
+    if (data || !this.online) return
+    try {
+      const response = await api<{ structuredLyrics: Lyric[] }>("lyrics", {
+        id: song.id,
+        artist: song.artist,
+        title: song.title,
+      })
+      const list = response.structuredLyrics.filter((l) => l.line?.length)
+      data = list.find((l) => l.synced) || list[0]
+      if (data) await set(key, data)
+      if (this.song?.id === song.id) this.lyrics = data
+    } catch {
+      /* Lyrics are optional. */
+    }
+  }
+  get ready() {
+    return playable(this.queue.next, this.online, this.status)
+  }
+  prefetch() {
+    const count = this.session?.android && this.metered ? this.settings.mobile : 2
+    void files(
+      "prefetch",
+      this.online && this.playing ? upcoming(this.queue.next, this.status, count) : [],
+    )
+  }
+  async sources(entries: Entry[]) {
+    const urls = await files<string[]>(
+      "urls",
+      entries.map((e) => e.song.id),
+    )
+    return entries.map(({ song, key }, i) => ({
+      id: key,
+      title: song.title,
+      artist: song.artist || "",
+      url: urls[i],
+    }))
+  }
+  updateUpcoming() {
+    void this.saveQueue()
+    if (!this.loaded) return
+    this.prefetch()
+    if (this.session?.android) {
+      const serial = ++this.serial
+      void this.sources(this.ready.slice(0, 40))
+        .then((items) => {
+          if (serial === this.serial && !this.pending) return native("upcoming", items)
+        })
+        .catch((e) => this.tell(e))
+    }
+  }
+  reorder(from: number, to: number) {
+    this.queue = { ...this.queue, next: move(this.queue.next, from, to) }
+    this.updateUpcoming()
+  }
+  remove(key: string) {
+    this.queue = { ...this.queue, next: this.queue.next.filter((e) => e.key !== key) }
+    this.updateUpcoming()
+  }
+  add(song: Song, first = false) {
+    if (!this.song) return this.start([song], "Queue")
+    const e = entry(song),
+      list = this.queue.next
+    this.queue = { ...this.queue, next: first ? [e, ...list] : [...list, e] }
+    this.remember([song])
+    this.updateUpcoming()
+    this.tell(first ? "Playing next" : "Added to queue")
+  }
+  start(tracks: Song[], name: string, random = false) {
+    const next = (random ? shuffle(tracks) : tracks).map(entry)
+    const current = playable(next, this.online, this.status)[0]
+    if (!current) return this.tell("No playable tracks. Reconnect or download music first.")
+    this.queue = advance({ ...empty(), next, name }, current.key)
+    this.remember(tracks)
+    this.failed.clear()
+    void this.load(0)
+  }
+  jump(e: Entry) {
+    if (e.key === this.queue.now?.key) return this.toggle()
+    this.queue = advance(this.queue, e.key)
+    void this.load(0)
+  }
+  skip(back = false) {
+    const list = back
+      ? playable([...this.queue.past].reverse(), this.online, this.status)
+      : this.ready
+    const target = list.find((e) => !this.failed.has(e.key))
+    if (target) return this.jump(target)
+    this.tell("No more playable tracks")
+  }
+  end() {
+    this.failed.clear()
+    if (this.ready.length) this.skip()
+    else {
+      this.playing = false
+      this.loaded = ""
+      this.seconds = 0
+      void this.saveQueue()
+    }
+  }
+  async toggle() {
+    if (!this.song) return
+    if (!this.loaded) {
+      this.failed.clear()
+      return this.load(this.seconds)
+    }
+    try {
+      if (this.session?.android)
+        this.playing = (await native(this.playing ? "pause" : "play")).playing
+      else if (this.playing) this.audio.pause()
+      else await this.audio.play()
+      this.prefetch()
+      void this.saveQueue()
+    } catch (e) {
+      this.tell(e)
+    }
+  }
+  seek(value: number) {
+    this.seconds = Math.max(0, value)
+    if (!this.loaded) return
+    if (this.session?.android) void native("seek", [], this.seconds)
+    else this.audio.currentTime = this.seconds
+  }
+  async load(position: number) {
+    const item = this.queue.now
+    if (!item) return
+    const serial = ++this.generation
+    this.pending = true
+    this.loaded = ""
+    this.serial++
+    this.seconds = position
+    this.duration = item.song.duration || 0
+    this.lyrics = undefined
+    void this.loadLyrics(item.song)
+    void this.saveQueue()
+    try {
+      const tracks = await this.sources([
+        item,
+        ...(this.session?.android ? this.ready.slice(0, 40) : []),
+      ])
+      if (serial !== this.generation) return
+      if (this.session?.android) await native("load", tracks, position)
+      else {
+        if ("mediaSession" in navigator && typeof MediaMetadata !== "undefined") {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: item.song.title,
+            artist: item.song.artist,
+            album: item.song.album,
+          })
+        }
+        this.audio.src = tracks[0].url
+        if (position) this.audio.currentTime = position
+        await this.audio.play()
+      }
+      if (serial !== this.generation) return
+      this.loaded = item.key
+      this.playing = true
+      this.prefetch()
+    } catch {
+      if (serial === this.generation) this.failedTrack()
+    } finally {
+      if (serial === this.generation) this.pending = false
+    }
+  }
+  failedTrack() {
+    if (!this.queue.now) return
+    this.failed.add(this.queue.now.key)
+    this.loaded = ""
+    this.playing = false
+    const next = this.ready.find((e) => this.status[e.song.id] && !this.failed.has(e.key))
+    if (next) this.jump(next)
+    else this.tell("Playback interrupted. Check your connection or try another track.")
+  }
+  async poll() {
+    if (!this.session?.android || this.polling || this.pending) return
+    this.polling = true
+    const generation = this.generation
+    try {
+      const state = await native("state")
+      if (this.pending || generation !== this.generation) return
+      if (this.metered !== state.metered) {
+        this.metered = state.metered
+        if (this.loaded) this.prefetch()
+      }
+      if (!state.connected) this.network(false)
+      if (!state.id || !this.loaded) return
+      if (state.id !== this.loaded) {
+        const all = [...this.queue.next, ...this.queue.past]
+        const item = all.find((e) => e.key === state.id)
+        if (!item) return
+        this.loaded = item.key
+        this.queue = advance(this.queue, item.key)
+        this.lyrics = undefined
+        void this.loadLyrics(item.song)
+        this.updateUpcoming()
+      }
+      this.seconds = state.position
+      this.duration = state.duration || this.song?.duration || 0
+      this.playing = state.playing
+      if (state.error) this.failedTrack()
+      else if (state.ended) this.end()
+    } catch (e) {
+      this.tell(e)
+    } finally {
+      this.polling = false
+    }
+  }
+}

@@ -13,3 +13,6 @@ target/
 .vscode/
 .DS_Store
 Thumbs.db
+src-tauri/gen/schemas/
+artifacts/
+__pycache__/

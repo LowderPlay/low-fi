@@ -1,0 +1,1088 @@
+<script lang="ts">
+  import { onMount, tick } from "svelte"
+  import {
+    House,
+    Search,
+    LibraryBig,
+    Heart,
+    Settings2,
+    ChevronRight,
+    ChevronDown,
+    ArrowLeft,
+    Play,
+    Pause,
+    Shuffle,
+    SkipBack,
+    SkipForward,
+    MicVocal,
+    ListMusic,
+    WifiOff,
+    CircleArrowDown,
+    Clock3,
+    Ellipsis,
+    Download,
+    RefreshCw,
+    Plus,
+    Trash2,
+    Radio,
+    Palette,
+    ListPlus,
+    X,
+    Disc3,
+  } from "@lucide/svelte"
+  import { Player } from "./player.svelte"
+  import { api, files } from "./api"
+  import { activeLine, clock, unique, type Song, type Item, type List } from "./domain"
+  import Cover from "./Cover.svelte"
+  import Queue from "./Queue.svelte"
+  import { legible, accent } from "./theme"
+  const p = new Player()
+  type Page =
+    | "Home"
+    | "Search"
+    | "Library"
+    | "Favorites"
+    | "Settings"
+    | "Appearance"
+    | "Album"
+    | "Playlist"
+    | "Mix"
+    | "Downloads"
+  type Panel = "Player" | "Queue" | "Lyrics"
+  const tabs = ["Home", "Favorites", "Library"] as const
+  const icons = { Home: House, Favorites: Heart, Library: LibraryBig }
+  let page = $state<Page>("Home"),
+    origin = $state<Page>("Home"),
+    panel = $state<Panel>("Player"),
+    expanded = $state(false),
+    width = $state(0)
+  let login = $state(true),
+    restoring = $state(false),
+    connecting = $state(false),
+    password = $state(""),
+    error = $state("")
+  let selected = $state.raw<List>(),
+    fetching = $state(false),
+    menuSong = $state.raw<Song>(),
+    queueKey = $state<string>(),
+    dialog = $state<HTMLDialogElement>(null!)
+  let filter = $state("All"),
+    query = $state(""),
+    remote = $state.raw<{ song?: Song[]; album?: Item[] }>({}),
+    searching = $state(false)
+  let recent = $state<string[]>([]),
+    recommend = $state.raw<List>(),
+    seed = $state(""),
+    tone = $state("")
+  let searchInput = $state<HTMLInputElement>(null!),
+    main = $state<HTMLElement>(null!),
+    lines = $state<HTMLElement>(null!),
+    following = $state(true)
+  let wide = $derived(width >= 900),
+    now = $derived(p.song),
+    line = $derived(activeLine(p.lyrics, p.seconds))
+  let playlists = $derived(p.home.playlists)
+  let albums = $derived(unique([...p.home.albums, ...p.home.recent]))
+  let matches = $derived(query.trim().toLowerCase())
+  let found = $derived(
+    unique([
+      ...p.catalog.filter((s) =>
+        [s.title, s.album, s.artist].join(" ").toLowerCase().includes(matches),
+      ),
+      ...(remote.song || []),
+    ]),
+  )
+  let foundAlbums = $derived(
+    unique([
+      ...albums.filter((a) => (a.name + " " + a.artist).toLowerCase().includes(matches)),
+      ...(remote.album || []),
+    ]),
+  )
+  let foundLists = $derived(
+    playlists.filter((a) =>
+      (a.name + " " + (generated(a) ? "NaviBeat" : "")).toLowerCase().includes(matches),
+    ),
+  )
+  let saved = $derived(p.catalog.filter((s) => p.status[s.id]))
+  let visible = $derived(
+    page === "Favorites" ? p.home.favorites : page === "Downloads" ? saved : selected?.tracks || [],
+  )
+  let canPlay = $derived(visible.filter((s) => p.online || p.status[s.id]))
+  let accountKey = $derived(p.session?.key || "")
+  function generated(item: Item) {
+    return /^nb1:/m.test(item.comment || "")
+  }
+  function liked(song: Song) {
+    return p.home.favorites.some((s) => s.id === song.id)
+  }
+  function rememberSearch() {
+    if (!query.trim()) return
+    recent = [query.trim(), ...recent.filter((t) => t !== query.trim())].slice(0, 5)
+    localStorage.setItem("recent:" + accountKey, JSON.stringify(recent))
+  }
+  async function signIn(auto = false) {
+    connecting = true
+    error = ""
+    try {
+      await p.login(auto ? undefined : password)
+      password = ""
+      login = false
+      recent = JSON.parse(localStorage.getItem("recent:" + p.session?.key) || "[]")
+    } catch (e) {
+      error = typeof e === "string" ? e : "Could not open the library. Launch Low-fi through Tauri."
+    } finally {
+      connecting = false
+      restoring = false
+    }
+  }
+  function back() {
+    if (dialog?.open) {
+      dialog.close()
+      return
+    }
+    if (expanded) {
+      expanded = false
+      return
+    }
+    go(page === "Appearance" ? "Settings" : isDetail() ? origin : "Home")
+  }
+  function isDetail() {
+    return page === "Album" || page === "Playlist" || page === "Mix"
+  }
+  async function go(to: Page) {
+    expanded = false
+    page = to
+    await tick()
+    if (main) main.scrollTop = 0
+    if (to === "Search") searchInput?.focus()
+  }
+  function show(to: Panel) {
+    panel = to
+    expanded = true
+    following = true
+  }
+  function menu(song: Song, key?: string) {
+    menuSong = song
+    queueKey = key
+    dialog.showModal()
+  }
+  let request = 0
+  async function detail(item: Item, kind: List["kind"], play = false) {
+    const key = kind + ":" + item.id
+    const cached = p.lists[key]
+    const seq = ++request
+    if (page === "Search") rememberSearch()
+    if (!play) {
+      origin = isDetail() ? origin : page
+      selected = cached || { ...item, kind, tracks: [] }
+      void go(kind)
+    }
+    let list = cached
+    if (p.online) {
+      fetching = true
+      try {
+        const r = await api<{
+          album?: { song?: Song[] }
+          playlist?: { entry?: Song[] }
+          songs?: Song[]
+        }>(kind === "Mix" ? "mix" : "get" + kind, {
+          id: item.id,
+          artistId: "artistId" in item ? item.artistId : undefined,
+        })
+        const tracks = r.album?.song || r.playlist?.entry || r.songs || []
+        list = { ...item, kind, tracks }
+        p.lists = { ...p.lists, [key]: list }
+        p.remember(tracks)
+        void p.check()
+      } catch (e) {
+        p.tell(e)
+      } finally {
+        if (seq === request) fetching = false
+      }
+    }
+    if (seq !== request) return
+    if (list) {
+      if (play) p.start(list.tracks, list.name)
+      else selected = list
+    } else p.tell("Open this collection when connected to save its track list.")
+  }
+  async function mix(s: Song) {
+    const item = { ...s, name: "Based on " + s.title }
+    await detail(item, "Mix")
+  }
+  async function discover() {
+    if (!p.online) return
+    const s = p.song || p.home.favorites[0] || p.home.songs[0]
+    if (!s || seed === s.id) return
+    seed = s.id
+    try {
+      const r = await api<{ songs: Song[] }>("mix", { id: s.id, artistId: s.artistId })
+      if (r.songs.length && seed === s.id) {
+        recommend = {
+          id: s.id,
+          name: "Based on " + s.title,
+          artist: s.artist,
+          coverArt: r.songs[0].coverArt || s.coverArt,
+          kind: "Mix",
+          tracks: r.songs,
+        }
+        p.lists = { ...p.lists, ["Mix:" + s.id]: recommend }
+        p.remember(r.songs)
+      }
+    } catch {
+      // Optional similarity is unavailable on some servers.
+    }
+  }
+  $effect(() => {
+    if (!login && p.online && (p.home.songs.length || p.home.favorites.length || p.song))
+      void discover()
+  })
+  $effect(() => {
+    const q = query.trim()
+    remote = {}
+    searching = false
+    if (!q || !p.online || page !== "Search") return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      searching = true
+      try {
+        const result = await api<{ searchResult3?: typeof remote }>("search3", { query: q })
+        if (!cancelled) {
+          remote = result.searchResult3 || {}
+          p.remember(remote.song || [])
+          void p.check()
+        }
+      } catch (e) {
+        if (!cancelled) p.tell(e)
+      } finally {
+        if (!cancelled) searching = false
+      }
+    }, 250)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  })
+  $effect(() => {
+    const id = now?.coverArt
+    const fallback = legible(p.settings.accent)
+    tone = fallback
+    let stale = false
+    if (p.settings.adaptive && id)
+      p.cover(id)
+        .then(accent)
+        .then((c) => {
+          if (!stale) tone = c
+        })
+        .catch(() => {})
+    return () => {
+      stale = true
+    }
+  })
+  $effect(() => {
+    localStorage.setItem("settings", JSON.stringify(p.settings))
+  })
+  $effect(() => {
+    const i = line
+    if (panel === "Lyrics" && following && i >= 0 && (expanded || wide))
+      void tick().then(() =>
+        lines?.children[i]?.scrollIntoView({
+          block: "center",
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+        }),
+      )
+  })
+  let swipeX = 0,
+    swipeY = 0
+  function touch(e: TouchEvent) {
+    swipeX = e.touches[0].clientX
+    swipeY = e.touches[0].clientY
+  }
+  function swipe(e: TouchEvent, song?: Song) {
+    const dx = e.changedTouches[0].clientX - swipeX,
+      dy = e.changedTouches[0].clientY - swipeY
+    if (swipeX < 25 || swipeX > width - 25) return
+    if (!song && dy < -45 && Math.abs(dy) > Math.abs(dx)) show("Player")
+    else if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 2) {
+      if (song) {
+        if (dx > 0) p.add(song, true)
+      } else p.skip(dx > 0)
+    }
+  }
+  let pinning = $state(false),
+    cancel = false
+  async function downloadList() {
+    if (pinning) {
+      cancel = true
+      return
+    }
+    pinning = true
+    cancel = false
+    for (const s of visible) {
+      if (cancel || !p.online) break
+      if (p.status[s.id] !== "downloaded") await p.pin(s)
+    }
+    pinning = false
+  }
+  onMount(() => {
+    if (localStorage.getItem("account")) {
+      restoring = true
+      void signIn(true)
+    }
+    const poll = setInterval(() => {
+      if (!login) void p.poll()
+    }, 650)
+    const sync = setInterval(() => {
+      if (!login) {
+        void p.check()
+        void p.saveQueue()
+      }
+    }, 4000)
+    const ping = setInterval(async () => {
+      if (!login && p.session?.online && navigator.onLine) {
+        try {
+          await api("ping")
+          if (!p.online) void p.refresh()
+          p.network(true)
+        } catch {
+          p.network(false)
+        }
+      }
+    }, 15000)
+    function online() {
+      void p.refresh()
+    }
+    function offline() {
+      p.network(false)
+    }
+    function save() {
+      void p.saveQueue()
+    }
+    function deviceBack(event: Event) {
+      if (login && p.session) {
+        login = false
+        password = ""
+        event.preventDefault()
+      } else if (dialog?.open || expanded || page !== "Home") {
+        event.preventDefault()
+        back()
+      }
+    }
+    window.addEventListener("lowfi-back", deviceBack)
+    window.addEventListener("offline", offline)
+    window.addEventListener("online", online)
+    document.addEventListener("visibilitychange", save)
+    return () => {
+      clearInterval(poll)
+      clearInterval(sync)
+      clearInterval(ping)
+      window.removeEventListener("lowfi-back", deviceBack)
+      window.removeEventListener("offline", offline)
+      window.removeEventListener("online", online)
+      document.removeEventListener("visibilitychange", save)
+    }
+  })
+  function shortcuts(e: KeyboardEvent) {
+    if (
+      login ||
+      dialog?.open ||
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLSelectElement
+    )
+      return
+    if (e.key === "Escape") back()
+    if (e.key === " " && now && !(e.target instanceof HTMLButtonElement)) {
+      e.preventDefault()
+      void p.toggle()
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+      e.preventDefault()
+      void go("Search")
+    }
+  }
+</script>
+
+<svelte:window bind:innerWidth={width} onkeydown={shortcuts} />
+{#snippet brand()}
+  <span class="brand">
+    <i><b></b><b></b><b></b><b></b></i>Low-fi
+  </span>
+{/snippet}
+{#snippet state(s: Song)}
+  {#if p.busy.includes(s.id)}
+    <RefreshCw class="spin" />
+  {:else if p.status[s.id] === "downloaded"}
+    <CircleArrowDown />
+  {:else if p.status[s.id]}
+    <Clock3 />
+  {:else if !p.online}
+    <WifiOff />
+  {:else}
+    <Ellipsis />
+  {/if}
+{/snippet}
+{#snippet track(s: Song, tracks: Song[], name: string, i: number, album = false)}
+  <div
+    class={["track", { highlight: now?.id === s.id, unavailable: !p.online && !p.status[s.id] }]}
+  >
+    <button
+      class="rowmain"
+      ontouchstart={touch}
+      ontouchend={(e) => swipe(e, s)}
+      onclick={() => {
+        if (page === "Search") rememberSearch()
+        if (!p.online && !p.status[s.id]) menu(s)
+        else p.start(tracks.slice(i), name)
+      }}
+      oncontextmenu={(ev) => {
+        ev.preventDefault()
+        menu(s)
+      }}
+    >
+      {#if album}<span class="number">{i + 1}</span>{:else}<Cover {p} id={s.coverArt} />{/if}
+      <span class="meta">
+        <strong>{s.title}</strong>{#if !album}
+          <small>{s.artist || s.album || "Unknown artist"}</small>
+        {/if}
+      </span>
+      {#if page !== "Home"}<span class="time">{clock(s.duration)}</span>{/if}
+    </button>
+    <button
+      class="status"
+      aria-label={"Options for " + s.title + ", " + (p.status[s.id] || "")}
+      onclick={() => menu(s)}
+    >
+      {@render state(s)}
+    </button>
+  </div>
+{/snippet}
+{#snippet collection(c: Item, kind: "Album" | "Playlist")}
+  <div class="track">
+    <button class="rowmain" onclick={() => detail(c, kind)}>
+      <Cover {p} id={c.coverArt} /><span class="meta">
+        <strong>{c.name}</strong><small>
+          {c.artist || (generated(c) ? "NaviBeat" : kind)}{c.songCount
+            ? " · " + c.songCount + " tracks"
+            : ""}
+        </small>
+      </span>
+    </button>
+    <button class="icon" aria-label={"Play " + c.name} onclick={() => detail(c, kind, true)}>
+      <Play fill="currentColor" />
+    </button>
+  </div>
+{/snippet}
+{#snippet shelf(items: Item[], kind: "Album" | "Playlist", includeMix = false)}
+  <div class="shelf">
+    {#if includeMix && recommend}
+      {const mix = $derived(recommend)}
+      <button
+        onclick={() => {
+          origin = page
+          selected = mix
+          void go("Mix")
+        }}
+      >
+        <Cover {p} id={mix.coverArt} /><strong>{mix.name}</strong><small>
+          {mix.tracks
+            .slice(0, 3)
+            .map((s) => s.artist)
+            .join(", ")}
+        </small>
+      </button>
+    {/if}
+    {#each items as item}
+      <button onclick={() => detail(item, kind)}>
+        <Cover {p} id={item.coverArt} /><strong>{item.name}</strong><small>
+          {item.artist || (generated(item) ? "NaviBeat" : kind)}
+        </small>
+      </button>
+    {/each}
+  </div>
+{/snippet}
+{#snippet heading(label: string, to: Page)}
+  <button class="heading" onclick={() => go(to)}>
+    <h2>{label}</h2>
+    <ChevronRight />
+  </button>
+{/snippet}
+{#snippet controls()}
+  <button class="icon" aria-label="Previous" onclick={() => p.skip(true)}>
+    <SkipBack fill="currentColor" />
+  </button>
+  <button class="big" aria-label={p.playing ? "Pause" : "Play"} onclick={() => p.toggle()}>
+    {#if p.playing}<Pause fill="currentColor" />{:else}<Play fill="currentColor" />{/if}
+  </button>
+  <button class="icon" aria-label="Next" onclick={() => p.skip()}>
+    <SkipForward fill="currentColor" />
+  </button>
+{/snippet}
+{#snippet navigation()}
+  {#each tabs as t}
+    {const Icon = $derived(icons[t])}
+    <button class={{ active: page === t }} onclick={() => go(t)}><Icon />{t}</button>
+  {/each}
+{/snippet}
+<div class="shell" style:--accent={tone}>
+  {#if login}
+    <div class="login scroll">
+      <form
+        onsubmit={(e) => {
+          e.preventDefault()
+          void signIn()
+        }}
+      >
+        {@render brand()}
+        {#if restoring}
+          <p>Opening your library…</p>
+        {:else}
+          <h1>Connect your library</h1>
+          <p>Sign in to Navidrome or another Subsonic server.</p>
+          <label>
+            Server address<input
+              required
+              readonly={!!p.session}
+              type="url"
+              autocomplete="url"
+              placeholder="https://music.example.com"
+              bind:value={p.account.base}
+            />
+          </label>
+          {#if p.account.base.startsWith("http:")}
+            <small>HTTP is unencrypted. Use only on a trusted network.</small>
+          {/if}
+          <label>
+            Username<input
+              required
+              readonly={!!p.session}
+              autocomplete="username"
+              bind:value={p.account.user}
+            />
+          </label>
+          <label>
+            Password<input
+              required
+              type="password"
+              autocomplete="current-password"
+              bind:value={password}
+            />
+          </label>
+          <label class="inline">
+            <input type="checkbox" bind:checked={p.account.remember} />Remember me on this device
+          </label>
+          {#if error}<p class="error" role="alert">{error}</p>{/if}
+          <button class="primary" type="submit" disabled={connecting}>
+            {connecting ? "Connecting…" : "Connect"}<ChevronRight />
+          </button>
+          {#if p.session}
+            <button type="button" class="link" onclick={() => (login = false)}>
+              Back to library
+            </button>
+          {/if}
+        {/if}
+      </form>
+    </div>
+  {:else}
+    {#if wide}
+      <aside>
+        {@render brand()}<button onclick={() => go("Search")}>
+          <Search />Search
+        </button>{@render navigation()}<button onclick={() => go("Downloads")}>
+          <Download />On this device
+        </button><button onclick={() => go("Settings")}><Settings2 />Settings</button>
+      </aside>
+    {/if}
+    <div class="browse">
+      <header>
+        {#if page === "Home"}
+          {#if wide}<h1>Home</h1>{:else}{@render brand()}{/if}
+        {:else}
+          <button class="icon" aria-label="Back" onclick={back}><ArrowLeft /></button>
+          <h2>{page}</h2>
+        {/if}
+        <span class="space"></span>
+        {#if !p.online}
+          <span class="offline"><WifiOff />Offline</span>
+        {/if}
+        {#if page !== "Search"}
+          <button class="icon" aria-label="Search" onclick={() => go("Search")}><Search /></button>
+        {/if}
+        {#if !wide && page !== "Settings"}
+          <button class="icon" aria-label="Settings" onclick={() => go("Settings")}>
+            <Settings2 />
+          </button>
+        {/if}
+      </header>
+      <main class="scroll" bind:this={main}>
+        {#if !p.session?.online}
+          <button class="link" onclick={() => (login = true)}>Sign in to stream and refresh</button>
+        {/if}
+        {#if page === "Home"}
+          {const mixes = $derived(playlists.filter(generated))}
+          {#if recommend || mixes.length}
+            <h2>Made for you</h2>
+            {@render shelf(mixes, "Playlist", true)}
+          {:else if albums.length}
+            <h2>Recently added</h2>
+            {@render shelf(albums, "Album")}
+          {/if}
+          {#if p.home.favorites.length}
+            {@render heading("Favorites", "Favorites")}
+            {#each p.home.favorites.slice(0, wide ? 4 : 2) as s, i}
+              {@render track(s, p.home.favorites, "Favorites", i)}
+            {/each}
+          {/if}
+          {#if playlists.length}
+            {@render heading("Playlists", "Library")}
+            {#each playlists.slice(0, 4) as item}{@render collection(item, "Playlist")}{/each}
+          {/if}
+          {#if p.home.recent.length}
+            <h2>Recently played</h2>
+            {@render shelf(p.home.recent, "Album")}
+          {/if}
+          {#if p.home.songs.length}
+            <button class="heading" onclick={() => p.start(p.home.songs, "Library shuffle", true)}>
+              <h2>Library shuffle</h2>
+              <Shuffle />
+            </button>
+            {#each p.home.songs.slice(0, 8) as s, i}
+              {@render track(s, p.home.songs, "Library shuffle", i)}
+            {/each}
+          {:else if !albums.length && !playlists.length && !p.home.favorites.length}
+            <div class="empty">
+              <Disc3 />
+              <p>
+                {p.online ? "Your library is empty or still loading." : "Open your saved music."}
+              </p>
+              <button class="link" onclick={() => (p.online ? p.refresh() : go("Downloads"))}>
+                {p.online ? "Refresh" : "On this device"}
+              </button>
+            </div>
+          {/if}
+        {:else if page === "Search"}
+          <div class="search">
+            <Search /><input
+              bind:this={searchInput}
+              type="search"
+              aria-label="Search library"
+              bind:value={query}
+              placeholder="Songs, artists, albums, playlists"
+            />
+          </div>
+          <div class="filters">
+            {#each ["All", "Songs", "Albums", "Playlists"] as label}
+              <button class={{ active: filter === label }} onclick={() => (filter = label)}>
+                {label}
+              </button>
+            {/each}
+          </div>
+          {#if !matches && filter === "All"}
+            {#if recent.length}
+              <h3>Recent searches</h3>
+              {#each recent as term}
+                <button class="setting" onclick={() => (query = term)}><Clock3 />{term}</button>
+              {/each}
+            {/if}
+            {#if albums.length}
+              <h3>Recently added</h3>
+              {#each albums.slice(0, 6) as a}{@render collection(a, "Album")}{/each}
+            {/if}
+          {:else}
+            {#if searching}<small>Searching server…</small>{/if}
+            {#if (filter === "All" || filter === "Albums") && foundAlbums.length}
+              <h3>Albums</h3>
+              {#each foundAlbums.slice(0, filter === "All" ? 3 : 100) as a}
+                {@render collection(a, "Album")}
+              {/each}
+            {/if}
+            {#if (filter === "All" || filter === "Playlists") && foundLists.length}
+              <h3>Playlists</h3>
+              {#each foundLists.slice(0, filter === "All" ? 3 : 100) as a}
+                {@render collection(a, "Playlist")}
+              {/each}
+            {/if}
+            {#if (filter === "All" || filter === "Songs") && found.length}
+              <h3>Songs</h3>
+              {#each found.slice(0, 150) as s, i}{@render track(s, found, "Search", i)}{/each}
+            {/if}
+            {#if
+              !searching &&
+              !(filter === "Albums"
+                ? foundAlbums.length
+                : filter === "Playlists"
+                  ? foundLists.length
+                  : filter === "Songs"
+                    ? found.length
+                    : found.length + foundAlbums.length + foundLists.length)
+            }
+              <p>No matches. Try another name or filter.</p>
+            {/if}
+          {/if}
+        {:else if page === "Library"}
+          <button class="setting" onclick={() => go("Downloads")}>
+            <Download />On this device<span class="space"></span>{saved.length}<ChevronRight />
+          </button>
+          <h2>Albums</h2>
+          {@render shelf(albums, "Album")}
+          <h2>Playlists</h2>
+          {#each playlists as item}
+            {@render collection(item, "Playlist")}
+          {:else}
+            <p>No playlists yet.</p>
+          {/each}
+        {:else if page === "Settings"}
+          <h3>{p.account.user}</h3>
+          <small>{p.account.base}</small>
+          <button
+            class="setting"
+            onclick={() => (p.session?.online ? p.refresh() : (login = true))}
+          >
+            <RefreshCw />{p.session?.online ? "Refresh library" : "Sign in"}
+          </button>
+          <button class="setting" onclick={() => go("Appearance")}>
+            <Palette />Appearance<span class="space"></span><ChevronRight />
+          </button>
+          <h3>Data & storage</h3>
+          <button class="setting" onclick={() => go("Downloads")}>
+            <Download />On this device<span class="space"></span>{saved.length}
+          </button>
+          <label class="setting">
+            Cache limit<span class="space"></span
+            ><select
+              bind:value={p.settings.limit}
+              onchange={(e) => files("limit", [], Number(e.currentTarget.value))}
+            >
+              {#each [128, 512, 1024, 2048, 4096] as n}<option value={n}>{n} MB</option>{/each}
+            </select>
+          </label>
+          {#if p.session?.android}
+            <label class="setting">
+              Cellular prefetch<span class="space"></span
+              ><select
+                bind:value={p.settings.mobile}
+                onchange={() => void tick().then(() => p.prefetch())}
+              >
+                {#each [0, 1, 2] as n}<option value={n}>{n ? n + " ahead" : "Off"}</option>{/each}
+              </select>
+            </label>
+            <p>Fetching the next tracks uses mobile data.</p>
+          {/if}
+          <button
+            class="setting"
+            onclick={async () => {
+              await files("clear")
+              await p.check()
+              p.tell("Temporary cache cleared")
+            }}
+          >
+            <Trash2 />Clear temporary cache
+          </button>
+          <button class="setting" onclick={() => p.logout().catch((e) => p.tell(e))}>
+            Sign out
+          </button>
+        {:else if page === "Appearance"}
+          <label class="setting">
+            Match album art<span class="space"></span
+            ><input type="checkbox" bind:checked={p.settings.adaptive} />
+          </label>
+          <h3>Accent color</h3>
+          {#each ["#ff9367", "#f6a8cb", "#c1abff", "#8ebdff", "#83e1bd"] as c}
+            <button
+              class="swatch"
+              aria-label={c}
+              style:background={c}
+              onclick={() => {
+                p.settings.accent = c
+                p.settings.adaptive = false
+              }}
+            ></button>
+          {/each}
+          <label class="setting">
+            Custom color<input
+              type="color"
+              bind:value={p.settings.accent}
+              onchange={() => (p.settings.adaptive = false)}
+            />
+          </label>
+        {:else}
+          {#if isDetail() && selected}
+            <div class="detail">
+              <Cover {p} id={selected.coverArt} large />
+              <h1>{selected.name}</h1>
+              <p>
+                {selected.artist || (generated(selected) ? "NaviBeat" : page)} ·
+                {selected.year ? selected.year + " · " : ""}{p.online
+                  ? visible.length +
+                    " tracks · " +
+                    Math.floor(visible.reduce((a, s) => a + (s.duration || 0), 0) / 60) +
+                    " min"
+                  : canPlay.length + " of " + visible.length + " playable"}
+              </p>
+            </div>
+          {/if}
+          {const name = $derived(isDetail() ? selected?.name || page : page)}
+          {#if visible.length}
+            <div class="actions">
+              <button
+                class="primary"
+                disabled={!canPlay.length}
+                onclick={() => p.start(visible, name)}
+              >
+                <Play fill="currentColor" />Play
+              </button>
+              <button disabled={!canPlay.length} onclick={() => p.start(visible, name, true)}>
+                <Shuffle />Shuffle
+              </button>
+              {#if page !== "Downloads" && p.online}
+                <button
+                  class="icon"
+                  aria-label={pinning ? "Cancel after this track" : "Download all"}
+                  onclick={downloadList}
+                >
+                  {#if pinning}<X />{:else}<Download />{/if}
+                </button>
+              {/if}
+            </div>
+            {#if pinning}
+              <small>
+                {visible.filter((s) => p.status[s.id] === "downloaded").length} of
+                {visible.length} downloaded
+              </small>
+            {/if}
+            {#each visible as s, i}{@render track(s, visible, name, i, page === "Album")}{/each}
+          {:else}
+            <p>
+              {fetching
+                ? "Loading tracks…"
+                : page === "Downloads"
+                  ? "No complete tracks saved yet."
+                  : "No tracks here yet."}
+            </p>
+          {/if}
+        {/if}
+      </main>
+    </div>
+    {#if now}
+      <div
+        class="mini"
+        role="group"
+        ontouchstart={touch}
+        ontouchend={(e) => swipe(e)}
+        style:--position={(100 * p.seconds) / (p.duration || 1) + "%"}
+      >
+        <button class="rowmain" onclick={() => show("Player")}>
+          <Cover {p} id={now.coverArt} /><span class="meta">
+            <strong>{now.title}</strong><small>{now.artist}</small>
+          </span>
+        </button>
+        {#if wide}
+          <div class="transport">{@render controls()}</div>
+          <button class="icon" aria-label="Open queue" onclick={() => show("Queue")}>
+            <ListMusic />
+          </button>
+        {:else}
+          <button
+            class="icon"
+            aria-label={p.playing ? "Pause" : "Resume"}
+            onclick={() => p.toggle()}
+          >
+            {#if p.playing}<Pause fill="currentColor" />{:else}<Play fill="currentColor" />{/if}
+          </button><button class="icon" aria-label="Next" onclick={() => p.skip()}>
+            <SkipForward fill="currentColor" />
+          </button>
+        {/if}
+      </div>
+    {/if}
+    {#if !wide}<nav>{@render navigation()}</nav>{/if}
+    {#if now && (wide || expanded)}
+      <section class="player">
+        <header>
+          {#if !wide}
+            <button class="icon" aria-label="Collapse" onclick={back}><ChevronDown /></button>
+          {/if}<span class="meta">
+            <small>Playing from</small><strong>{p.queue.name}</strong>
+          </span><button class="icon" aria-label="Track options" onclick={() => menu(now!)}>
+            <Ellipsis />
+          </button>
+        </header>
+        {#if panel === "Queue"}
+          <div class="scroll"><Queue {p} {menu} /></div>
+          <div class="compact">
+            <span class="meta">
+              <strong>{now.title}</strong><small>{now.artist}</small>
+            </span>{@render controls()}
+          </div>
+        {:else}
+          <div class="playing scroll">
+            {#if panel === "Player"}
+              <button
+                class="artwork"
+                aria-label="Track options"
+                onclick={() => menu(now!)}
+                ontouchstart={touch}
+                ontouchend={(e) => swipe(e)}
+              >
+                <Cover {p} id={now.coverArt} large />
+              </button>
+            {:else}
+              <div
+                class="lines scroll"
+                role="group"
+                bind:this={lines}
+                onwheel={() => (following = false)}
+                ontouchmove={() => (following = false)}
+              >
+                {#each p.lyrics?.line || [] as l, i}
+                  <button
+                    disabled={!p.lyrics?.synced || l.start == null}
+                    class={{ active: line === i }}
+                    onclick={() => {
+                      p.seek(((l.start || 0) - (p.lyrics?.offset || 0)) / 1000)
+                      following = true
+                    }}
+                  >
+                    {l.value}
+                  </button>
+                {:else}
+                  <p>Lyrics unavailable for this track.</p>
+                {/each}
+              </div>
+              {#if !following && p.lyrics?.synced}
+                <button class="link" onclick={() => (following = true)}>Follow lyrics</button>
+              {/if}
+            {/if}
+            <div class="track">
+              <span class="meta">
+                <strong class="title">{now.title}</strong><small>{now.artist}</small>
+              </span><button
+                class="icon active"
+                aria-label="Favorite"
+                onclick={() => p.favorite(now!)}
+              >
+                <Heart fill={liked(now) ? "currentColor" : "none"} />
+              </button>
+            </div>
+            <input
+              aria-label="Seek"
+              type="range"
+              min="0"
+              max={p.duration || 1}
+              value={p.seconds}
+              step=".1"
+              onchange={(e) => p.seek(+e.currentTarget.value)}
+            />
+            <div class="times">
+              <small>{clock(p.seconds)}</small><small>{clock(p.duration)}</small>
+            </div>
+            <div class="transport">{@render controls()}</div>
+          </div>
+        {/if}
+        <nav>
+          {#each ["Player", "Lyrics", "Queue"] as t, i}
+            {const Icon = $derived([Play, MicVocal, ListMusic][i])}
+            <button class={{ active: panel === t }} onclick={() => show(t as Panel)}>
+              <Icon />{t}
+            </button>
+          {/each}
+        </nav>
+      </section>
+    {:else if wide}
+      <section class="empty">
+        <Disc3 />
+        <p>Pick a track to start listening.</p>
+      </section>
+    {/if}
+    <dialog bind:this={dialog}>
+      {#if menuSong}
+        {const s = $derived(menuSong)}
+        <div class="track">
+          <Cover {p} id={s.coverArt} /><span class="meta">
+            <strong>{s.title}</strong><small>{s.artist}</small>
+          </span><button class="icon" aria-label="Close" onclick={() => dialog.close()}>
+            <X />
+          </button>
+        </div>
+        <button
+          class="setting"
+          onclick={() => {
+            dialog.close()
+            p.add(s, true)
+          }}
+        >
+          <ListPlus />Play next
+        </button>
+        <button
+          class="setting"
+          onclick={() => {
+            dialog.close()
+            p.add(s)
+          }}
+        >
+          <Plus />Add to queue
+        </button>
+        {#if queueKey}
+          <button
+            class="setting"
+            onclick={() => {
+              dialog.close()
+              p.remove(queueKey!)
+            }}
+          >
+            <Trash2 />Remove from queue
+          </button>
+        {/if}
+        <button
+          class="setting"
+          onclick={() => {
+            dialog.close()
+            void p.favorite(s)
+          }}
+        >
+          <Heart />{liked(s) ? "Remove from favorites" : "Favorite"}
+        </button>
+        <button
+          class="setting"
+          onclick={() => {
+            dialog.close()
+            void p.pin(s, p.status[s.id] === "downloaded")
+          }}
+        >
+          <Download />{p.status[s.id] === "downloaded" ? "Remove download" : "Download"}
+        </button>
+        {#if p.online}
+          <button
+            class="setting"
+            onclick={() => {
+              dialog.close()
+              void mix(s)
+            }}
+          >
+            <Radio />Start instant mix
+          </button>
+        {/if}
+        {#if s.albumId}
+          <button
+            class="setting"
+            onclick={() => {
+              dialog.close()
+              void detail(
+                {
+                  id: s.albumId!,
+                  name: s.album || "Album",
+                  coverArt: s.coverArt,
+                  artist: s.artist,
+                },
+                "Album",
+              )
+            }}
+          >
+            <Disc3 />Go to album
+          </button>
+        {/if}
+      {/if}
+    </dialog>
+  {/if}
+  {#if p.notice}
+    <button class="toast" aria-live="polite" onclick={() => (p.notice = "")}>{p.notice}</button>
+  {/if}
+</div>
