@@ -8,9 +8,10 @@ export function legible(hex: string) {
   const lift = Math.max(0, 0.52 - (0.21 * r + 0.72 * g + 0.07 * b))
   return "rgb(" + rgb.map((c) => Math.round(c + (255 - c) * lift)).join(",") + ")"
 }
-export async function accent(url: string) {
+export async function accent(url: string, unavailable: () => void) {
   const image = new Image()
   image.crossOrigin = "anonymous"
+  image.onerror = unavailable
   image.src = url
   await image.decode()
   const canvas = document.createElement("canvas")

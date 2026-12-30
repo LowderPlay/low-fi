@@ -91,6 +91,10 @@ export class Scrobbler {
     }
   }
 
+  get retryAt() {
+    return typeof this.state === "object" ? this.state.retryAt : undefined
+  }
+
   private closed() {
     return this.state === "closed"
   }

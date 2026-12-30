@@ -66,6 +66,7 @@ pub enum Command {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
+    checkpoint: Option<u64>,
     key: String,
     sequence: u64,
     run: u64,

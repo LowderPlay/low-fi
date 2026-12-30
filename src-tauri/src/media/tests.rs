@@ -24,7 +24,7 @@ fn media_app() -> Router {
 
 async fn wait_cached(media: &Media, id: &str) {
     timeout(Duration::from_secs(3), async {
-        while media.status(vec![id.into()]).await.is_empty() {
+        while media.status(vec![id.into()]).is_empty() {
             sleep(Duration::from_millis(10)).await
         }
     })
@@ -172,12 +172,9 @@ async fn playback_then_offline_ranges_and_promotion() {
     assert_eq!(suffix.text().await.unwrap(), "bytes");
     media.keep_local("song/1").await.unwrap();
     media.clear_cache().await.unwrap();
-    assert_eq!(
-        media.status(vec!["song/1".into()]).await["song/1"],
-        "downloaded"
-    );
+    assert_eq!(media.status(vec!["song/1".into()])["song/1"], "downloaded");
     media.remove("song/1").await.unwrap();
-    assert!(media.status(vec!["song/1".into()]).await.is_empty());
+    assert!(media.status(vec!["song/1".into()]).is_empty());
     fs::remove_dir_all(&root).await.unwrap();
 }
 
@@ -245,13 +242,10 @@ async fn cancel_stops_an_active_download_and_allows_retry() {
             .unwrap_err(),
         "Download canceled."
     );
-    assert!(media.status(vec!["cancel".into()]).await.is_empty());
+    assert!(media.status(vec!["cancel".into()]).is_empty());
     tokio::spawn(async move { axum::serve(listener, media_app()).await.unwrap() });
     media.download("cancel", 128).await.unwrap();
-    assert_eq!(
-        media.status(vec!["cancel".into()]).await["cancel"],
-        "downloaded"
-    );
+    assert_eq!(media.status(vec!["cancel".into()])["cancel"], "downloaded");
     fs::remove_dir_all(root).await.unwrap();
 }
 
@@ -275,7 +269,7 @@ async fn interrupted_download_is_never_available() {
     let root = root();
     let media = Media::new(root.clone(), Some(server)).await.unwrap();
     assert!(media.download("cut", 0).await.is_err());
-    assert!(media.status(vec!["cut".into()]).await.is_empty());
+    assert!(media.status(vec!["cut".into()]).is_empty());
     fs::remove_dir_all(&root).await.unwrap();
 }
 
@@ -297,10 +291,11 @@ async fn rejects_error_documents_and_preserves_pins_under_pressure() {
     let other = Media::new(root.join("other"), None).await.unwrap();
     assert!(other
         .status(vec!["pinned".into(), "warm".into()])
-        .await
         .is_empty());
+    let changes = media.changes();
     media.set_limit(0).await;
-    let statuses = media.status(vec!["pinned".into(), "warm".into()]).await;
+    assert!(changes.has_changed().unwrap());
+    let statuses = media.status(vec!["pinned".into(), "warm".into()]);
     assert_eq!(statuses.len(), 1);
     assert_eq!(statuses["pinned"], "downloaded");
     fs::remove_dir_all(root).await.unwrap();
@@ -332,9 +327,11 @@ async fn concurrent_range_and_playback_share_an_unfinished_transfer() {
         .timeout(Duration::from_secs(3))
         .build()
         .unwrap();
+    let changes = media.changes();
     let mut playback = client.get(&url).send().await.unwrap();
     assert_eq!(playback.chunk().await.unwrap().unwrap(), "ID3");
-    assert!(media.status(vec!["partial".into()]).await.is_empty());
+    assert!(media.status(vec!["partial".into()]).is_empty());
+    assert!(!changes.has_changed().unwrap());
     let probe = client
         .get(&url)
         .header(header::RANGE, "bytes=1-2")
@@ -360,6 +357,43 @@ async fn playback_with_disabled_cache() {
         assert_eq!(response.text().await.unwrap(), BYTES);
     }
     media.clear_cache().await.unwrap();
-    assert!(media.status(vec!["0".into()]).await.is_empty());
+    assert!(media.status(vec!["0".into()]).is_empty());
+    fs::remove_dir_all(root).await.unwrap();
+}
+
+#[cfg(target_os = "linux")]
+mod load;
+
+#[tokio::test]
+async fn availability_changes_follow_complete_copies_and_resume() {
+    let root = root();
+    let media = Media::new(root.clone(), Some(fixture(media_app()).await))
+        .await
+        .unwrap();
+    let mut changes = media.changes();
+    let mut expect = async |state: Option<&str>| {
+        timeout(Duration::from_secs(2), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let status = media.status(vec!["track".into()]);
+        assert_eq!(status.get("track").copied(), state);
+    };
+    media.prefetch(vec!["track".into()]);
+    expect(Some("cached")).await;
+    media.download("track", 0).await.unwrap();
+    expect(Some("downloaded")).await;
+    media.remove("track").await.unwrap();
+    expect(Some("cached")).await;
+    media.keep_local("track").await.unwrap();
+    expect(Some("downloaded")).await;
+    fs::remove_dir_all(root.join("downloads")).await.unwrap();
+    assert!(media.reconcile().await.is_err());
+    assert_eq!(media.status(vec!["track".into()])["track"], "downloaded");
+    fs::create_dir(root.join("downloads")).await.unwrap();
+    media.reconcile().await.unwrap();
+    expect(None).await;
+    media.reconcile().await.unwrap();
+    assert!(!changes.has_changed().unwrap());
     fs::remove_dir_all(root).await.unwrap();
 }

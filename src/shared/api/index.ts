@@ -1,6 +1,15 @@
 import { invoke } from "@tauri-apps/api/core"
+import { listen } from "@tauri-apps/api/event"
 
-export const api = <T>(method: string, params: object = {}) => invoke<T>("api", { method, params })
+export const onMediaChange = (refresh: (account: string) => void) =>
+  listen<string>("media-changed", ({ payload }) => refresh(payload))
+
+export const api = <T>(method: string, params: object = {}) =>
+  invoke<T>("api", { method, params }).catch((error) => {
+    if (error?.kind === "connection" && method !== "ping" && typeof window !== "undefined")
+      window.dispatchEvent(new Event("lowfi-disconnected"))
+    throw error
+  })
 export const files = <T = void>(action: string, ids: string[] = [], limit?: number) =>
   invoke<T>("files", { action, ids, limit })
 export const download = (id: string, bitrate: number) =>
@@ -18,6 +27,7 @@ export type Device = {
   play?: { key: string; id: string; time: number }
   favoriteRevision: number
   playing: boolean
+  speed: number
   id?: string
   position: number
   duration: number

@@ -1,5 +1,6 @@
 import { DesktopPlays, Scrobbler } from "../../../features/scrobbling"
 import { Downloads } from "../../../features/downloads"
+import { SvelteSet } from "svelte/reactivity"
 import { get, set } from "idb-keyval"
 import {
   api,
@@ -38,6 +39,8 @@ import {
   type Lyric,
   type Status,
 } from "../../../entities/music"
+
+type Artwork = { url: string; unavailable: () => void }
 
 const defaults = {
   accent: "#ff9367",
@@ -92,10 +95,15 @@ export class Player {
   private syncing = 0
   waiting = $state<"ended" | "failed">()
   private heard = 0
-  private polling = false
+  private reading: "idle" | "reading" | "again" = "idle"
+  private progress?: { time: number; position: number; speed: number }
+  private retryHistory?: number
+  private queueTimer?: number
+  private saved?: { key: string; queue: Queue; seconds: number; revision: number }
   private refreshing = false
   private failed = new Set<string>()
-  private covers = new Map<string, Promise<string>>()
+  private covers = $state.raw(new Map<string, Promise<Artwork | undefined>>())
+  private missingCovers = new SvelteSet<string>()
   nowPlaying = $state(false)
   scrobbling = $state(true)
   private desktopPlays?: DesktopPlays
@@ -105,6 +113,7 @@ export class Player {
     const session = this.session
     if (!session) return
     const account = session.key
+    clearTimeout(this.retryHistory)
     this.scrobbler?.close()
     this.scrobbler = undefined
     this.scrobbling = enabled
@@ -119,7 +128,10 @@ export class Player {
       ({ id, time }) => scrobble(account, id, time),
       async (key) => {
         if (desktop) desktop.acknowledge(key)
-        else await historyCommand({ account, ack: key })
+        else {
+          const state = await historyCommand({ account, ack: key })
+          if (state.play) window.setTimeout(() => void this.poll(), 0)
+        }
       },
     )
   }
@@ -127,7 +139,11 @@ export class Player {
   constructor() {
     this.audio.onended = () => this.end()
     this.audio.ontimeupdate = () => {
-      if (!this.pending) this.seconds = this.audio.currentTime
+      if (!this.pending) {
+        this.seconds = this.audio.currentTime
+        if (!this.session?.android && Math.abs(this.seconds - (this.saved?.seconds ?? 0)) >= 10)
+          void this.saveQueue()
+      }
       if (this.loaded && this.desktopPlays) {
         this.desktopPlays.progress(this.audio.duration, this.audio.played)
       }
@@ -146,6 +162,7 @@ export class Player {
     this.audio.onpause = () => {
       this.nextTick = 0
       this.playing = false
+      if (!this.session?.android) void this.saveQueue()
     }
   }
   tell(error: unknown, undo?: () => void) {
@@ -169,7 +186,8 @@ export class Player {
       this.audio.pause()
       if (session.android) await native("stop")
       this.playing = false
-      this.covers.clear()
+      this.covers = new Map()
+      this.missingCovers.clear()
     }
     if (this.session && this.session.key !== session.key) {
       this.home = blank()
@@ -180,6 +198,10 @@ export class Player {
       this.status = {}
     }
     this.downloads = undefined
+    this.progress = undefined
+    clearTimeout(this.queueTimer)
+    this.queueTimer = undefined
+    this.saved = undefined
     this.session = session
     this.revision = 0
     this.run = 0
@@ -239,6 +261,7 @@ export class Player {
     }
   }
   async logout() {
+    clearTimeout(this.retryHistory)
     this.scrobbler?.close()
     if (this.session?.android) await native("stop")
     this.audio.pause()
@@ -247,13 +270,29 @@ export class Player {
     localStorage.removeItem("account")
     location.reload()
   }
-  saveQueue() {
-    if (this.session)
-      return set(this.session.key + ":queue", {
-        queue: this.queue,
-        seconds: this.seconds,
-        revision: this.revision,
-      })
+  async saveQueue() {
+    clearTimeout(this.queueTimer)
+    this.queueTimer = undefined
+    if (!this.session) return
+    const key = this.session.key
+    const { queue, seconds, revision } = this
+    const last = this.saved
+    if (
+      last?.key === key &&
+      last.queue === queue &&
+      last.seconds === seconds &&
+      last.revision === revision
+    )
+      return
+    const next = { key, queue, seconds, revision }
+    this.saved = next
+    try {
+      await set(key + ":queue", { queue, seconds, revision })
+    } catch (error) {
+      if (this.saved === next) this.saved = undefined
+      console.warn("Could not save queue", error)
+      this.tell("Could not save the queue. Check available storage.")
+    }
   }
   saveCatalog() {
     if (this.session)
@@ -265,7 +304,9 @@ export class Player {
         console.warn("Could not update known songs", error),
       )
     }
+    const previous = this.catalog.length
     this.catalog = unique([...this.catalog, ...tracks])
+    if (this.catalog.length !== previous) this.scheduleCheck()
     void this.saveCatalog()
   }
   async refresh() {
@@ -292,12 +333,31 @@ export class Player {
     this.wake()
     if (up) {
       this.downloads?.retry()
-      this.covers.clear()
+      this.covers = new Map()
+      this.missingCovers.clear()
       if (this.song) void this.loadLyrics(this.song)
     }
   }
-  async check() {
-    if (!this.session) return
+  private checkTimer?: number
+  private checkVersion = 0
+  scheduleCheck() {
+    if (document.hidden || this.checkTimer !== undefined) return
+    this.checkTimer = window.setTimeout(() => {
+      this.checkTimer = undefined
+      if (document.hidden) return
+      void this.check().catch((error) =>
+        console.warn("Could not refresh local availability", error),
+      )
+    }, 50)
+  }
+  async check(reconcile = false) {
+    clearTimeout(this.checkTimer)
+    this.checkTimer = undefined
+    const session = this.session
+    if (!session) return
+    if (reconcile) await files("reconcile")
+    if (session !== this.session) return
+    const version = ++this.checkVersion
     const ids = unique([
       ...this.catalog,
       ...(this.downloads?.plan.manual || []),
@@ -305,6 +365,7 @@ export class Player {
       ...(this.song ? [this.song] : []),
     ]).map((s) => s.id)
     const status = await files<Status>("status", ids)
+    if (session !== this.session || version !== this.checkVersion) return
     if (JSON.stringify(status) !== JSON.stringify(this.status)) {
       this.status = status
       if (!this.online) this.wake()
@@ -313,18 +374,29 @@ export class Player {
   private portraits = $derived(
     new Map(this.home.artists?.map((artist) => [artist.id, artist.coverArt])),
   )
-  portrait(item: Pick<Song, "artistId" | "artists">) {
-    if (!this.settings.artistFallback) return
-    const id = item.artistId || item.artists?.[0]?.id
-    return id ? this.portraits.get(id) : undefined
-  }
-  cover(id: string) {
-    if (!this.covers.has(id))
-      this.covers.set(
-        id,
-        files<string[]>("covers", [id]).then((a) => a[0]),
-      )
-    return this.covers.get(id)!
+  cover(item: Pick<Song, "coverArt" | "artistId" | "artists">) {
+    let id = item.coverArt
+    if (!id || this.missingCovers.has(id)) {
+      if (!this.settings.artistFallback) return
+      const artist = item.artistId || item.artists?.[0]?.id
+      id = artist && this.portraits.get(artist)
+      if (!id || this.missingCovers.has(id)) return
+    }
+    const covers = this.covers
+    const cached = covers.get(id)
+    if (cached) return cached
+    const unavailable = () => {
+      if (covers === this.covers) this.missingCovers.add(id)
+    }
+    const request = files<string[]>("covers", [id])
+      .then(([url]) => ({ url, unavailable }))
+      .catch((error) => {
+        console.warn("Could not resolve artwork", error)
+        unavailable()
+        return undefined
+      })
+    covers.set(id, request)
+    return request
   }
   private favoriteIds = $derived(new Set(this.home.favorites.map((s) => s.id)))
   private favoriteRevision = 0
@@ -445,7 +517,9 @@ export class Player {
       .filter((e) => e.suggested)
       .map((e) => e.song)
     if (suggested.length) this.remember(suggested, false)
-    await this.saveQueue()
+    if (session.android && !restore && this.loaded) {
+      this.queueTimer ??= window.setTimeout(() => void this.saveQueue(), 600)
+    } else await this.saveQueue()
   }
   private async desktopTick() {
     if (
@@ -658,7 +732,9 @@ export class Player {
     }
   }
   seek(value: number) {
+    this.progress = undefined
     this.seconds = Math.max(0, value)
+    void this.saveQueue()
     if (!this.loaded) return
     if (this.session?.android) void native("seek", [], this.seconds)
     else this.audio.currentTime = this.seconds
@@ -679,6 +755,7 @@ export class Player {
     this.loaded = ""
     this.nextTick = 0
     this.heard = 0
+    this.progress = undefined
     this.seconds = position
     this.duration = item.song.duration || 0
     this.lyrics = undefined
@@ -736,7 +813,10 @@ export class Player {
         }
       }
     } finally {
-      if (serial === this.generation) this.pending = false
+      if (serial === this.generation) {
+        this.pending = false
+        if (session.android) void this.poll()
+      }
     }
   }
   failedTrack() {
@@ -747,9 +827,27 @@ export class Player {
     this.wake()
     this.tell("Playback interrupted. Check your connection or try another track.")
   }
+  updateProgress() {
+    const start = this.progress
+    if (!start || !this.playing) return
+    this.seconds = Math.min(
+      this.duration || Infinity,
+      start.position + ((performance.now() - start.time) * start.speed) / 1000,
+    )
+  }
+  private finishRead() {
+    const again = this.reading === "again"
+    this.reading = "idle"
+    if (again) void this.poll()
+  }
   async poll() {
-    if (!this.session || this.polling || this.pending) return
-    this.polling = true
+    if (!this.session || this.pending) return
+    if (this.session.android && document.hidden && !this.downloads?.active) return
+    if (this.reading !== "idle") {
+      this.reading = "again"
+      return
+    }
+    this.reading = "reading"
     const generation = this.generation
     try {
       if (!this.session.android) {
@@ -759,11 +857,22 @@ export class Player {
       }
       const history = this.scrobbler
       const state = await native("state")
-      if (this.online && state.connected && history === this.scrobbler)
-        void history?.send(state.play)
+      const time = performance.now()
       if (this.pending || generation !== this.generation) return
       this.cellular = state.cellular
       if (!state.connected) this.network(false)
+      if (document.hidden) return
+      if (this.online && state.connected && history && history === this.scrobbler && state.play) {
+        const play = state.play
+        void history.send(play).then(() => {
+          if (history !== this.scrobbler || !history.retryAt) return
+          clearTimeout(this.retryHistory)
+          this.retryHistory = window.setTimeout(
+            () => void this.poll(),
+            Math.max(0, history.retryAt - Date.now()),
+          )
+        })
+      }
       if (state.favoriteRevision !== this.favoriteRevision && this.online && !this.refreshing) {
         this.favoriteRevision = state.favoriteRevision
         void this.refresh()
@@ -786,12 +895,15 @@ export class Player {
         this.lyrics = undefined
         void this.loadLyrics(this.queue.now.song)
       }
+      this.progress =
+        state.speed > 0 ? { time, position: state.position, speed: state.speed } : undefined
       this.seconds = state.position
       this.duration = state.duration || this.song?.duration || 0
+      if (!state.playing) void this.saveQueue()
     } catch (e) {
       if (generation === this.generation) this.tell(e)
     } finally {
-      this.polling = false
+      this.finishRead()
     }
   }
 }

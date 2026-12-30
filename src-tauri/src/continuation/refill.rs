@@ -141,6 +141,19 @@ impl Playback {
             }
             state.saved_at = Some(Instant::now());
         }
+        let revision = state.plan.as_ref().unwrap().revision;
+        if registered.is_some()
+            && event.checkpoint == Some(revision)
+            && !changed
+            && !switching
+            && !retry
+            && state.retry.is_none()
+            && event.playing
+            && event.audible
+            && !event.failed
+        {
+            return Ok(json!({"revision":revision}));
+        }
         let network = online && state.retry.is_none();
         let options = &state.options;
         media.set_bitrate(if event.cellular {
@@ -150,7 +163,6 @@ impl Playback {
         });
         let count = if event.cellular { options.mobile } else { 2 };
         let plan = state.plan.as_ref().unwrap();
-        let revision = plan.revision;
         let exhausted = plan.queue.next.is_empty();
         let scan_local = !network || (exhausted && event.playing);
         let ids = if !scan_local {
@@ -176,7 +188,7 @@ impl Playback {
                 .collect()
         };
         drop(state);
-        let available: HashSet<_> = media.status(ids).await.into_keys().collect();
+        let available: HashSet<_> = media.status(ids).into_keys().collect();
         let mut local = (!network).then_some(&available);
         if event.playing {
             let discovery = self.refill(revision, local);

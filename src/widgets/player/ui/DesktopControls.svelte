@@ -49,7 +49,6 @@
     onchange={(e) => {
       p.seek(+e.currentTarget.value)
       preview = undefined
-      void p.saveQueue()
     }}
   />
   <small>{clock(p.duration)}</small>

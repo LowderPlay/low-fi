@@ -74,6 +74,7 @@ object PlayHistory : Player.Listener {
             if (play.duration > 0 && play.elapsed >= minOf(play.duration / 2, 240000L)) {
                 val record = JSONObject().put("key", play.key).put("id", play.id).put("time", play.time)
                 pending[play.key] = record
+                PlaybackService.changed?.invoke()
                 prefs.edit().putString("last", play.key).putString("play:" + play.key, record.toString()).apply()
                 listening = null
             }

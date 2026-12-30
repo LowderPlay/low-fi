@@ -67,7 +67,7 @@
     Cover,
     TrackActions,
   } from "../../../widgets/player"
-  import { api } from "../../../shared/api"
+  import { api, onMediaChange } from "../../../shared/api"
   import { legible, accent } from "../../../shared/lib/theme"
   const p = new Player()
   const settings = [
@@ -349,7 +349,6 @@
           list = { ...list, tracks: fallback.tracks, localTracks: true }
         p.lists = { ...p.lists, [key]: list }
         p.remember(tracks)
-        void p.check()
       } catch (e) {
         p.tell(e)
       } finally {
@@ -375,7 +374,6 @@
       if (songs === p.home.songs && extended !== songs) {
         p.home = { ...p.home, songs: extended }
         p.remember(extended.slice(songs.length))
-        void p.check()
       }
     } catch {
       console.warn("Could not load more shuffle tracks")
@@ -429,7 +427,6 @@
         if (!cancelled) {
           remote = result.searchResult3 || {}
           p.remember(remote.song || [])
-          void p.check()
         }
       } catch (e) {
         if (!cancelled) p.tell(e)
@@ -442,16 +439,16 @@
       clearTimeout(timer)
     }
   })
+  const artwork = $derived(now && p.settings.adaptive && p.cover(now))
   $effect(() => {
-    const id = now?.coverArt || (now && p.portrait(now))
     const fallback = legible(p.settings.accent)
     tone = fallback
     let stale = false
-    if (p.settings.adaptive && id)
-      p.cover(id)
-        .then(accent)
+    if (artwork)
+      artwork
+        .then((image) => image && accent(image.url, image.unavailable))
         .then((c) => {
-          if (!stale) tone = c
+          if (!stale && c) tone = c
         })
         .catch(() => {})
     return () => {
@@ -494,39 +491,79 @@
   })
   $effect(() => queue?.persist())
   $effect(() => queue?.sync())
+  let foreground = $state(!document.hidden)
+  let connected = $state(navigator.onLine)
+  $effect(() => {
+    if (login || !p.session) return
+    if (p.session.android) {
+      if (!foreground || !p.playing) return
+      const clock = setInterval(() => p.updateProgress(), 500)
+      return () => clearInterval(clock)
+    }
+    const desktop = setInterval(() => void p.poll(), 650)
+    return () => clearInterval(desktop)
+  })
+  $effect(() => {
+    const session = p.session
+    if (!session?.online || login || !foreground || !connected || p.online) return
+    let delay = 2000
+    let stopped = false
+    let timer = setTimeout(probe, delay)
+    async function probe() {
+      try {
+        await api("ping")
+        if (!stopped && p.session === session) {
+          p.network(true)
+          void p.refresh()
+          if (session?.android) void p.poll()
+        }
+      } catch (error) {
+        if (stopped) return
+        if ((error as { kind?: string })?.kind !== "connection") {
+          p.tell(error)
+          return
+        }
+        delay = Math.min(delay * 2, 60000)
+        timer = setTimeout(probe, delay)
+      }
+    }
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  })
   onMount(() => {
     if (localStorage.getItem("account")) {
       restoring = true
       void signIn(true)
     }
-    const poll = setInterval(() => {
-      if (!login) void p.poll()
-    }, 650)
-    const sync = setInterval(() => {
-      if (!login) {
-        void p.check()
-        void p.saveQueue()
-      }
-    }, 4000)
-    const ping = setInterval(async () => {
-      if (!login && p.session?.online && navigator.onLine) {
-        try {
-          await api("ping")
-          if (!p.online) void p.refresh()
-          p.network(true)
-        } catch {
-          p.network(false)
-        }
-      }
-    }, 15000)
-    function online() {
-      void p.refresh()
+    const stopMedia = onMediaChange((account) => {
+      if (account === p.session?.key) p.scheduleCheck()
+    }).catch((error) => console.warn("Could not listen for media changes", error))
+    function stateChanged() {
+      if (p.session?.android) void p.poll()
     }
-    function offline() {
+    function online() {
+      connected = true
+      if (!document.hidden) void p.refresh()
+    }
+    function disconnected() {
       p.network(false)
     }
+    function offline() {
+      connected = false
+      disconnected()
+    }
     function save() {
-      void p.saveQueue()
+      foreground = !document.hidden
+      if (!p.session) return
+      if (!foreground) {
+        void p.saveQueue()
+        return
+      }
+      connected = navigator.onLine
+      stateChanged()
+      void p.check(true).catch((error) => p.tell(error))
     }
     function deviceBack(event: Event) {
       if (login && p.session) {
@@ -538,14 +575,16 @@
         back()
       }
     }
+    window.addEventListener("lowfi-state", stateChanged)
+    window.addEventListener("lowfi-disconnected", disconnected)
     window.addEventListener("lowfi-back", deviceBack)
     window.addEventListener("offline", offline)
     window.addEventListener("online", online)
     document.addEventListener("visibilitychange", save)
     return () => {
-      clearInterval(poll)
-      clearInterval(sync)
-      clearInterval(ping)
+      void stopMedia.then((stop) => stop?.())
+      window.removeEventListener("lowfi-state", stateChanged)
+      window.removeEventListener("lowfi-disconnected", disconnected)
       window.removeEventListener("lowfi-back", deviceBack)
       window.removeEventListener("offline", offline)
       window.removeEventListener("online", online)

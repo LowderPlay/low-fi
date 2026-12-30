@@ -6,7 +6,7 @@ use media::Media;
 use serde_json::{json, Value};
 use server::{Server, ServerError};
 use std::sync::Mutex;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 #[derive(Clone)]
 struct Session {
@@ -93,6 +93,16 @@ async fn connect(
         .map_err(|_| "Cannot open local storage.")?
         .join(&key);
     let media = Media::new(root, server.clone()).await?;
+    let mut changes = media.changes();
+    let events = app.clone();
+    let account = key.clone();
+    tokio::spawn(async move {
+        while changes.changed().await.is_ok() {
+            if let Err(error) = events.emit("media-changed", &account) {
+                eprintln!("Could not notify media change: {error}");
+            }
+        }
+    });
     let saved = remember
         && server.is_some()
         && (!manual || secret(app.clone(), key.clone(), pass).await.is_ok());
@@ -187,7 +197,8 @@ async fn files(
                 .map(|id| media.url(id))
                 .collect::<Vec<_>>()))
         }
-        "status" => return Ok(json!(media.status(ids).await)),
+        "reconcile" => media.reconcile().await?,
+        "status" => return Ok(json!(media.status(ids))),
         "download" => match bitrate.unwrap_or(0) {
             rate @ (0 | 96 | 128 | 192 | 256 | 320) => media.download(first()?, rate).await?,
             _ => return Err("Select a supported audio quality.".into()),

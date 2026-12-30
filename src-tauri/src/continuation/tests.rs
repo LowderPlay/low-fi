@@ -543,3 +543,78 @@ async fn now_playing_only_reports_live_tracks_and_survives_server_rejection() {
     );
     fs::remove_dir_all(root).await.unwrap();
 }
+
+#[tokio::test]
+async fn stable_native_checkpoints_preserve_progress_and_refresh_after_changes() {
+    let (root, media) = fixture().await;
+    configure(&media, "classic").await;
+    let run = start(&media, queue(45)).await;
+    let submit = async |value: Value, id: &str| {
+        media
+            .playback()
+            .tick(&media, serde_json::from_value(value).unwrap(), Some(id))
+            .await
+            .unwrap()
+    };
+    let first = submit(event(&run, "key0", 1), "s0").await;
+    let mut progress = event(&run, "key0", 2);
+    progress["checkpoint"] = first["revision"].clone();
+    progress["seconds"] = json!(11.5);
+    let response = submit(progress.clone(), "s0").await;
+    assert_eq!(response, json!({"revision": first["revision"]}));
+    assert_eq!(read(&media).await["seconds"], 11.5);
+    progress["sequence"] = json!(3);
+    progress["checkpoint"] = json!(0);
+    assert_eq!(
+        submit(progress.clone(), "s0").await["tracks"][0]["id"],
+        "key1"
+    );
+    progress["sequence"] = json!(4);
+    progress["checkpoint"] = first["revision"].clone();
+    progress["key"] = json!("key1");
+    assert_eq!(
+        submit(progress.clone(), "s1").await["tracks"][0]["id"],
+        "key2"
+    );
+    progress["sequence"] = json!(5);
+    progress["checkpoint"] = read(&media).await["revision"].clone();
+    progress["failed"] = json!(true);
+    assert!(submit(progress, "s1").await["tracks"].is_array());
+    fs::remove_dir_all(root).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "release benchmark of native playback control messages"]
+async fn continuation_load() {
+    let (root, media) = fixture().await;
+    configure(&media, "classic").await;
+    let run = start(&media, queue(45)).await;
+    let mut revision = Value::Null;
+    let mut sequence = 0;
+    for interval in [1, 3] {
+        let start = Instant::now();
+        let mut bytes = 0;
+        for i in 0..600 {
+            sequence += 1;
+            let mut tick = event(&run, "key0", sequence);
+            if i % interval != 0 {
+                tick["checkpoint"] = revision.clone();
+            }
+            let response = media
+                .playback()
+                .tick(&media, serde_json::from_value(tick).unwrap(), Some("s0"))
+                .await
+                .unwrap();
+            revision = response["revision"].clone();
+            if i % interval == 0 {
+                assert_eq!(response["tracks"].as_array().unwrap().len(), 40);
+            }
+            bytes += serde_json::to_vec(&response).unwrap().len();
+        }
+        println!(
+            "Full refresh every {interval} ticks, {bytes} bytes in {:?}",
+            start.elapsed()
+        );
+    }
+    fs::remove_dir_all(root).await.unwrap();
+}

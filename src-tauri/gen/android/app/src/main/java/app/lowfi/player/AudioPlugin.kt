@@ -1,6 +1,7 @@
 package app.lowfi.player
 
 import android.app.Activity
+import android.webkit.WebView
 import android.content.ComponentName
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -23,7 +24,33 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     private val network = context.getSystemService(ConnectivityManager::class.java)
     private var connection: ListenableFuture<MediaController>? = null
 
+    private var view: WebView? = null
+    private val notifyPlayer = Runnable {
+        view?.evaluateJavascript("window.dispatchEvent(new Event('lowfi-state'))", null)
+    }
+    private val changed: () -> Unit = {
+        view?.removeCallbacks(notifyPlayer)
+        view?.post(notifyPlayer)
+        Unit
+    }
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED,
+                    Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_PLAYER_ERROR,
+                    Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) changed()
+        }
+    }
+
+    override fun load(webView: WebView) {
+        view = webView
+        PlaybackService.changed = changed
+    }
+
     override fun onDestroy(activity: AppCompatActivity) {
+        if (PlaybackService.changed === changed) PlaybackService.changed = null
+        view?.removeCallbacks(notifyPlayer)
+        view = null
         connection?.let { MediaController.releaseFuture(it) }
         connection = null
     }
@@ -48,7 +75,15 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         activity.runOnUiThread {
             val future = connection ?: MediaController.Builder(
                 context, SessionToken(context, ComponentName(context, PlaybackService::class.java))
-            ).buildAsync().also { connection = it }
+            ).buildAsync().also { future ->
+                connection = future
+                future.addListener({
+                    if (connection === future && !future.isCancelled) {
+                        runCatching { future.get().addListener(listener) }
+                            .onFailure { android.util.Log.w("LowFi", "Controller listener failed", it) }
+                    }
+                }, ContextCompat.getMainExecutor(context))
+            }
             future.addListener({
                 try {
                     val player = future.get()
@@ -107,7 +142,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             .put("play", PlayHistory.pending())
             .put("favoriteRevision", PlaybackService.favoriteRevision)
             .put("playing", player.playWhenReady && !ended && player.playerError == null)
-            .put("buffering", player.playbackState == Player.STATE_BUFFERING)
+            .put("speed", if (player.isPlaying) player.playbackParameters.speed else 0f)
             .put("position", player.currentPosition.coerceAtLeast(0) / 1000.0)
             .put("duration", player.duration.coerceAtLeast(0) / 1000.0)
             .put("index", player.currentMediaItemIndex)

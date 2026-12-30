@@ -196,7 +196,10 @@ class Fixture(BaseHTTPRequestHandler):
             data.update(status="failed", error={"code": 40})
         else:
             label = "nowPlaying" if method == "scrobble" and q.get("submission") == "false" else method
-            print(label, key if re.fullmatch(r"s[0-9]{1,2}", key) else "", flush=True)
+            if method == "getCoverArt" and key == "missing":
+                print("getCoverArt missing", flush=True)
+            else:
+                print(label, key if re.fullmatch(r"s[0-9]{1,2}", key) else "", flush=True)
             try:
                 if method in ("stream", "download") and key in self.server.ids:
                     print("kbps", int(q.get("maxBitRate", "0")), flush=True)

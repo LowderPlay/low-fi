@@ -35,3 +35,5 @@ Slow Motion omits the track cover ID. All That Remains points to an unavailable 
 Run `python3 tests/fixture.py --large` for 125 extra artists and albums. Scroll through Artists and Albums without pressing Show more. Reach Test Artist 125 and Test Album 125, open a detail and go back.
 
 With Now playing enabled under Settings → Playback, expect a `nowPlaying` line when playback starts. Keep the screen off through a track change. Each new track should be reported once. Disable Now playing, leave Scrobble plays on and play another song. Only the qualifying history entry should appear.
+
+Play Slow Motion with adaptive colors enabled and leave Home visible through the next track. Check the fixture log for repeated requests for the missing cover on All That Remains. Expect one failed attempt per connected session even during recommendation updates. Enable artist fallback and check the portrait. Disconnect the fixture, run a search until the app reports Offline, then reconnect. The missing cover should get a fresh attempt.

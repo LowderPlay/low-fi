@@ -3,6 +3,7 @@ package app.lowfi.player
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Network
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -40,7 +41,30 @@ internal class Continuation(context: Context, private val player: Player) : Play
     private val network = context.getSystemService(ConnectivityManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
+    private var revision: Long? = null
+    private var published: Long? = null
+    private val publishRevision = Runnable { publish() }
+    private fun publish() {
+        main.removeCallbacks(publishRevision)
+        if (published != revision) {
+            published = revision
+            PlaybackService.changed?.invoke()
+        }
+    }
+    private var checkpoints = 0
     private val poll = Runnable { request() }
+    private val connectivity = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = update()
+        override fun onLost(network: Network) = update()
+        private fun update() {
+            main.post {
+                if (!worker.isShutdown) {
+                    PlaybackService.changed?.invoke()
+                    refresh()
+                }
+            }
+        }
+    }
     private var sequence = 0L
     private var elapsed = 0L
     private var since: Long? = null
@@ -48,9 +72,13 @@ internal class Continuation(context: Context, private val player: Player) : Play
     private var skipped = false
     private var retry = 1000L
 
-    init { player.addListener(this) }
+    init {
+        player.addListener(this)
+        network?.registerDefaultNetworkCallback(connectivity)
+    }
 
     fun close() {
+        network?.unregisterNetworkCallback(connectivity)
         main.removeCallbacksAndMessages(null)
         worker.shutdownNow()
         player.removeListener(this)
@@ -69,6 +97,8 @@ internal class Continuation(context: Context, private val player: Player) : Play
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         measure()
+        revision = null
+        published = null
         previous = elapsed
         elapsed = 0
         skipped = reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
@@ -82,6 +112,7 @@ internal class Continuation(context: Context, private val player: Player) : Play
     }
 
     fun refresh() {
+        checkpoints = 0
         main.removeCallbacks(poll)
         main.post(poll)
     }
@@ -103,23 +134,41 @@ internal class Continuation(context: Context, private val player: Player) : Play
             .put("online", network?.activeNetwork != null)
             .put("cellular", caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
                 ?: (network?.isActiveNetworkMetered != false))
+        if (checkpoints > 0 && player.isPlaying) event.put("checkpoint", revision)
         worker.execute {
             val result = runCatching {
                 val response = exchange(uri, event)
-                Triple(mediaItems(response.getJSONArray("tracks"), account),
-                    response.getBoolean("more"), response.getBoolean("retry"))
+                val tracks = response.optJSONArray("tracks")?.let { mediaItems(it, account) }
+                response to tracks
             }
             main.post {
                 if (worker.isShutdown || serial != sequence || item.mediaId != player.currentMediaItem?.mediaId) return@post
-                result.onSuccess { (tracks, more, recover) ->
-                    apply(tracks, recover)
+                result.onSuccess { (response, tracks) ->
+                    val next = response.getLong("revision")
+                    val more = response.optBoolean("more")
+                    // Publish the cursor immediately. Bound the wait for subsequent suggestions.
+                    val first = revision == null
+                    if (more && !first && revision == published && revision != next)
+                        main.postDelayed(publishRevision, 600L)
+                    revision = next
+                    if (first || !more || !player.playWhenReady) publish()
                     retry = 1000L
-                    if (player.playWhenReady) main.postDelayed(poll, when {
-                        more -> 150L
-                        tracks.isEmpty() -> 3000L
-                        else -> 10000L
-                    })
+                    val delay = if (tracks == null) {
+                        checkpoints--
+                        10000L
+                    } else {
+                        apply(tracks, response.getBoolean("retry"))
+                        checkpoints = if (!more && tracks.isNotEmpty() && player.isPlaying) 2 else 0
+                        when {
+                            more -> 150L
+                            tracks.isEmpty() -> 3000L
+                            else -> 10000L
+                        }
+                    }
+                    if (player.playWhenReady) main.postDelayed(poll, delay)
                 }.onFailure {
+                    publish()
+                    checkpoints = 0
                     if (retry == 1000L) Log.w("LowFi", "Queue refill failed: ${it.javaClass.simpleName}")
                     if (player.playWhenReady) main.postDelayed(poll, retry)
                     retry = (retry * 2).coerceAtMost(30000L)

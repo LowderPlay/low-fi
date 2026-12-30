@@ -1,6 +1,7 @@
 //! An account-local playback endpoint. WebViews and Media3 get opaque loopback
 //! URLs. Only this process holds the credentials for the upstream request.
 
+mod index;
 mod proxy;
 use crate::server::Server;
 use axum::{
@@ -8,6 +9,7 @@ use axum::{
     routing::get,
     Router,
 };
+use index::Index;
 use std::{
     collections::HashMap,
     io,
@@ -54,6 +56,7 @@ impl Drop for Endpoint {
 }
 
 struct Store {
+    index: watch::Sender<Index>,
     server: Option<Server>,
     cache: PathBuf,
     downloads: PathBuf,
@@ -112,6 +115,7 @@ struct Source {
 impl Media {
     pub async fn new(root: PathBuf, server: Option<Server>) -> Result<Self> {
         let store = Arc::new(Store {
+            index: watch::channel(Index::default()).0,
             cache: root.join("cache"),
             downloads: root.join("downloads"),
             server,
@@ -165,7 +169,9 @@ impl Media {
                 prefetch: StdMutex::default(),
             }
         });
-        Ok(Self(endpoint))
+        let media = Self(endpoint);
+        media.reconcile().await?;
+        Ok(media)
     }
 
     pub fn playback(&self) -> &Arc<crate::continuation::Playback> {
@@ -194,26 +200,6 @@ impl Media {
         self.register(id, true)
     }
 
-    pub async fn status(&self, ids: Vec<String>) -> HashMap<String, String> {
-        let store = &self.0.store;
-        let mut result = HashMap::new();
-        let wanted = ids
-            .into_iter()
-            .map(|id| (audio_key(&id), id))
-            .collect::<HashMap<_, _>>();
-        for (dir, state) in [(&store.cache, "cached"), (&store.downloads, "downloaded")] {
-            let Ok(mut files) = fs::read_dir(dir).await else {
-                continue;
-            };
-            while let Ok(Some(entry)) = files.next_entry().await {
-                if let Some(id) = entry.file_name().to_str().and_then(|key| wanted.get(key)) {
-                    result.insert(id.clone(), state.into());
-                }
-            }
-        }
-        result
-    }
-
     pub async fn download(&self, id: &str, bitrate: u64) -> Result<()> {
         self.0.store.save(id, Some(bitrate)).await
     }
@@ -227,6 +213,11 @@ impl Media {
             fs::rename(store.cache.join(key), saved)
                 .await
                 .map_err(|_| DISK)?;
+            store.index.send_modify(|index| {
+                let digest = md5::compute(id).0;
+                index.cached.remove(&digest);
+                index.downloaded.insert(digest);
+            });
         }
         Ok(())
     }
@@ -248,11 +239,16 @@ impl Media {
         let store = &self.0.store;
         let key = audio_key(id);
         self.cancel_download(id).await;
-        match fs::remove_file(store.downloads.join(key)).await {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(_) => Err(DISK.into()),
+        let _jobs = store.jobs.lock().await;
+        if let Err(error) = fs::remove_file(store.downloads.join(key)).await {
+            if error.kind() != io::ErrorKind::NotFound {
+                return Err(DISK.into());
+            }
         }
+        store
+            .index
+            .send_if_modified(|index| index.downloaded.remove(&md5::compute(id).0));
+        Ok(())
     }
 
     pub fn prefetch(&self, ids: Vec<String>) {
@@ -405,6 +401,15 @@ impl Store {
                     Ordering::Relaxed,
                 );
             }
+            if result.is_ok() && !item.cover {
+                store.index.send_if_modified(|index| {
+                    if pin {
+                        index.downloaded.insert(md5::compute(&item.id).0)
+                    } else {
+                        index.cached.insert(md5::compute(&item.id).0)
+                    }
+                });
+            }
             progress.send_modify(|p| {
                 p.finished = true;
                 p.total = Some(p.written);
@@ -556,6 +561,7 @@ impl Store {
         };
         // Keep the full directory walk on one blocking worker. Media libraries
         // can contain thousands of tiny cover files.
+        let index = self.index.clone();
         let used = tokio::task::spawn_blocking(move || -> io::Result<u64> {
             let mut total = 0;
             let mut files = vec![];
@@ -586,13 +592,35 @@ impl Store {
                 files.push((priority, modified, meta.len(), entry.path()));
             }
             files.sort_unstable();
+            let mut removed = Vec::new();
+            let mut result = Ok(());
             for (_, _, size, path) in files {
                 if total <= limit {
                     break;
                 }
-                std::fs::remove_file(path)?;
+                if let Err(error) = std::fs::remove_file(&path) {
+                    result = Err(error);
+                    break;
+                }
+                if let Some(key) = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .and_then(Index::digest)
+                {
+                    removed.push(key);
+                }
                 total -= size;
             }
+            if !removed.is_empty() {
+                index.send_if_modified(|index| {
+                    let before = index.cached.len();
+                    for key in removed {
+                        index.cached.remove(&key);
+                    }
+                    before != index.cached.len()
+                });
+            }
+            result?;
             Ok(total)
         })
         .await

@@ -25,6 +25,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var session: MediaSession
 
     companion object {
+        internal var changed: (() -> Unit)? = null
         internal var continuation: Continuation? = null
             private set
         private var favorites = emptySet<String>()
@@ -95,6 +96,7 @@ class PlaybackService : MediaSessionService() {
                     saving = false
                     if (success) {
                         favoriteRevision++
+                        changed?.invoke()
                         updateFavorites(if (add) favorites + id else favorites - id)
                     } else {
                         Toast.makeText(applicationContext, "Could not update favorites. Check your connection.", Toast.LENGTH_SHORT).show()

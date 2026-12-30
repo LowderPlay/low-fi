@@ -98,3 +98,33 @@ Used the [accelerated fixture](../../tests/README.md) with one-second tones and 
 
 - Verified Recently added and First added via keyboard on Linux. At 340 pixels wide, switched between a list and a two-column grid. The artist with the first and last album additions stayed first in ascending order and last in descending order.
 - Tests cover saved preferences, artist timestamps, shared credits, track-only artists, missing and malformed dates, and preserving Favorites order. All 29 TypeScript and 28 Rust tests passed along with formatting and lint checks.
+
+## Local storage load, 2026-12-30
+
+The [release storage benchmark](storage-load.md) passed for 100 to 50,000 local files, including overlapping status checks and preservation of downloads during cache clearing. The four-second polling comparison measured process CPU on Linux. No battery-powered device was available.
+
+Formatting, lint, layer checks, svelte-check and Clippy passed. All 29 TypeScript and 28 regular Rust tests passed. The opt-in load test ran separately.
+
+### Indexed availability follow-up
+
+Both release runs passed with four worker threads per burst. See the [paired comparison](storage-load.md#indexed-storage-and-event-notifications). Formatting and lint passed, including type, layer and Clippy checks. All 29 TypeScript and 29 regular Rust tests passed. Rust coverage includes notification timing, promotion, eviction, download removal with a cached fallback and recovery after a failed rescan.
+
+A separate Node smoke check with mocked Tauri callbacks and Svelte state verified that 20 notifications triggered one request, a late response could not overwrite a newer result and switching accounts discarded the old response. No physical Android or full WebView test was run.
+
+## Android playback activity, 2026-12-30
+
+The [Android activity comparison](android-power.md) covers the indexed baseline and event-driven update on an API 37 x86-64 emulator. Built both debug APKs. Checked native pause and play, scrobbling, track advance with the activity hidden and the correct song on return. Removed the fixture's reverse mapping while Android was still connected. Search showed Offline and local matches. Restoring the mapping produced a recovery ping, library refresh and remote search without manual intervention.
+
+A Node smoke test with simulated native state, clock and IndexedDB confirmed progress between events, no repeat writes on unchanged pause, hidden read suppression and resynchronization on return. All 29 TypeScript and 30 regular Rust tests passed. Both opt-in release benchmarks passed separately. Formatting, lint, layers, type checks and Clippy passed. Physical phone power consumption and real mobile transport switching remain unmeasured.
+
+### Transition profiling
+
+Ran three 60-second trials per build and two isolated diagnostic variants on the API 37 emulator. All eight runs advanced through the same three transitions. See [CPU use during Android track changes](track-transitions.md) for results, outliers and limitations. No production changes were made for this investigation.
+
+### Transition fixes, 2026-12-30
+
+Built the x86-64 debug APK and repeated the [transition benchmark](track-transitions.md#follow-up-with-the-fixes) with one pre-fix control and three updated runs. Android media-session play and pause took effect by the 400 ms checks. With Wi-Fi and mobile data disabled, Second Nature advanced to In Transit. After reconnect, Home showed In Transit paused and the fixture logged one new request for the missing cover. Seeking from 5 to 14 seconds while paused produced 14.2 seconds in Media3 and 0:14 in the player.
+
+A temporary Node smoke check with simulated native responses and IndexedDB verified artist fallback, reconnect, stale artwork errors, one write for three rapid revisions and an immediate pause write without a delayed duplicate. All 29 TypeScript and 30 regular Rust tests passed. Formatting, lint, layers, type checks, Clippy and fixture syntax passed.
+
+Both opt-in release benchmarks passed. Across 600 ticks the full and lightweight checkpoint schedules serialized 4,071,000 and 1,362,600 bytes in 49.54 and 16.81 ms respectively. With 50,000 files, median lookup times were 0.025 ms for 100 IDs and 18.895 ms for all IDs. Four concurrent full requests finished in 39.513 ms at the median. Over 32 seconds, the idle listener used 0.098 ms process CPU and eight full reads used 159.255 ms. These host checks overlapped emulator testing.
