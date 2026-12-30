@@ -5,8 +5,8 @@ Tested with the local synthetic [Subsonic fixture](../../tests/README.md) and 20
 | Check | Result |
 | --- | --- |
 | Frozen pnpm install, Oxfmt, rustfmt, Oxlint, svelte-check and Clippy | Passed |
-| TypeScript tests | 17 passed covering queue selection and undo, gesture direction, release date ordering, playlist ownership, storage separation, artist and album metadata, autoplay, queue occurrences, offline advance, reorder, prefetch, timed lyrics and accent parsing |
-| Rust tests | 10 passed covering bitrate selection, artist and album responses, Subsonic responses, token requests, recommendation fallback, lyrics, concurrent range reads, interrupted transfers, pins and eviction |
+| TypeScript tests | 19 passed covering download policies, queue selection and undo, gesture direction, release date ordering, playlist ownership, storage separation, artist and album metadata, autoplay, queue occurrences, offline advance, reorder, prefetch, timed lyrics and accent parsing |
+| Rust tests | 12 passed covering download cancellation, quality isolation, bitrate selection, artist and album responses, Subsonic responses, token requests, recommendation fallback, lyrics, concurrent range reads, interrupted transfers, pins and eviction |
 | Linux x86-64 | Release binary launched in a private virtual X display. Connected to the fixture, loaded artwork, played a track and observed changing playback progress and timed lyrics. RPM built. |
 | Android API 37 x86-64 emulator | Installed the debug APK. Verified login, saved credential reuse, recommendations, grouped search, album playback, timed lyrics, Media3 state, background track advance, Android Back and offline queue drag. |
 | Server outage | Removed the emulator's reverse connection. Observed cached playback, pinned a cached track, force-stopped, reopened offline and resumed at the saved position. Moved an unavailable track ahead of a cached track, skipped to the cached track and reconnected. The pending track remained first. |
@@ -26,6 +26,10 @@ On the Android emulator, held a favorite to open its options, dragged the sheet 
 On Android API 37, a vertical swipe starting on Made for you stayed trapped before the fix. Repeated the same gesture after the fix and verified that Home scrolled. Checked vertical scrolling from Search filters and horizontal scrolling within Recently played.
 
 On Android, expanded album notes and played the album. Selected track four, then track two and confirmed the album sequence stayed intact. Swiped left to remove an upcoming row and restored it with Undo. Repeated with a previous row.
+
+Checked quick play from the personalized mix and Daily Mix on Linux. Both started playback without navigating away from Home.
+
+On Android, enabled automatic favorites on cellular. Four tracks waited for Wi-Fi. Canceled one, paused the queue and restarted on Wi-Fi. The other three remained paused and requested 320 kbps after resuming. Enabled 128 kbps mobile downloads and starred a new song. The fixture received a 128 kbps request. Downloading a playlist then requested only its missing tracks. After installing the updated APK with the fixture offline, all eight saved tracks were visible and Media3 played a download. Rust tests check in-flight cancellation, retry and independence from lower-quality cached audio.
 
 ## Still to validate
 

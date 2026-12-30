@@ -1,3 +1,4 @@
+import { Downloads } from "./downloads.svelte"
 import { get, set } from "idb-keyval"
 import { invoke } from "@tauri-apps/api/core"
 import { api, connect, files, native, type Account, type Session } from "./api"
@@ -46,9 +47,9 @@ export class Player {
   catalog = $state.raw<Song[]>([])
   lists = $state.raw<Record<string, List>>({})
   status = $state.raw<Status>({})
-  busy = $state.raw<string[]>([])
+  downloads = $state.raw<Downloads>()
   online = $state(false)
-  cellular = true
+  cellular = $state(true)
   notice = $state("")
   undo = $state<() => void>()
   timer = 0
@@ -109,6 +110,15 @@ export class Player {
       this.playing = false
       this.covers.clear()
     }
+    if (this.session && this.session.key !== session.key) {
+      this.home = blank()
+      this.catalog = []
+      this.lists = {}
+      this.queue = empty()
+      this.seconds = this.duration = 0
+      this.status = {}
+    }
+    this.downloads = undefined
     this.session = session
     if (password && a.remember && !session.saved)
       this.tell("Could not save your password. Sign in again next time.")
@@ -133,6 +143,7 @@ export class Player {
     this.cellular = session.android
     await this.applyQuality()
     if (session.android) await this.poll()
+    this.downloads = await Downloads.open(this, session.key)
     if (this.song) void this.loadLyrics(this.song)
     if (session.online) void this.refresh()
     if (!session.android && "mediaSession" in navigator) {
@@ -188,6 +199,7 @@ export class Player {
     this.lastSeed = ""
     this.updateUpcoming()
     if (up) {
+      this.downloads?.retry()
       this.covers.clear()
       if (this.song) void this.loadLyrics(this.song)
     }
@@ -196,6 +208,7 @@ export class Player {
     if (!this.session) return
     const ids = unique([
       ...this.catalog,
+      ...(this.downloads?.plan.manual || []),
       ...this.queue.next.map((e) => e.song),
       ...(this.song ? [this.song] : []),
     ]).map((s) => s.id)
@@ -213,20 +226,6 @@ export class Player {
       )
     return this.covers.get(id)!
   }
-  async pin(song: Song, remove = false) {
-    if (this.busy.includes(song.id)) return
-    this.busy = [...this.busy, song.id]
-    try {
-      await files(remove ? "remove" : "download", [song.id])
-      this.remember([song])
-      await this.check()
-      if (!remove) void this.loadLyrics(song)
-    } catch (e) {
-      this.tell(e)
-    } finally {
-      this.busy = this.busy.filter((x) => x !== song.id)
-    }
-  }
   async favorite(song: Song) {
     const old = this.home.favorites
     const liked = old.some((s) => s.id === song.id)
@@ -237,6 +236,8 @@ export class Player {
         favorites: liked ? old.filter((s) => s.id !== song.id) : [song, ...old],
       }
       this.remember([song])
+      if (liked && this.downloads)
+        this.downloads.plan.excluded = this.downloads.plan.excluded.filter((id) => id !== song.id)
     } catch (e) {
       this.tell(e)
     }

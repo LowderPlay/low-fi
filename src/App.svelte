@@ -31,6 +31,7 @@
     Disc3,
   } from "@lucide/svelte"
   import { gesture, reveal, reduced } from "./gestures"
+  import DownloadQueue from "./DownloadQueue.svelte"
   import Description from "./Description.svelte"
   import Artists from "./Artists.svelte"
   import DesktopControls from "./DesktopControls.svelte"
@@ -64,6 +65,8 @@
     | "Playlist"
     | "Mix"
     | "Downloads"
+    | "Download queue"
+    | "Download settings"
     | "Artist"
     | "Artists"
   type Panel = "Player" | "Queue" | "Lyrics"
@@ -398,21 +401,9 @@
     node.addEventListener("pointerdown", outside)
     return () => node.removeEventListener("pointerdown", outside)
   }
-  let pinning = $state(false),
-    cancel = false
-  async function downloadList() {
-    if (pinning) {
-      cancel = true
-      return
-    }
-    pinning = true
-    cancel = false
-    for (const s of visible) {
-      if (cancel || !p.online) break
-      if (p.status[s.id] !== "downloaded") await p.pin(s)
-    }
-    pinning = false
-  }
+  const queue = $derived(p.downloads)
+  $effect(() => queue?.persist())
+  $effect(() => queue?.sync())
   onMount(() => {
     if (localStorage.getItem("account")) {
       restoring = true
@@ -498,8 +489,10 @@
   </span>
 {/snippet}
 {#snippet state(s: Song)}
-  {#if p.busy.includes(s.id)}
+  {#if queue?.active === s.id}
     <RefreshCw class="spin" />
+  {:else if queue?.ids.has(s.id)}
+    <Clock3 />
   {:else if p.status[s.id] === "downloaded"}
     <CircleArrowDown />
   {:else if !p.online && !p.status[s.id]}
@@ -671,6 +664,17 @@
       </div>
     {/each}
   </div>
+{/snippet}
+{#snippet queueLink()}
+  <button class="setting" onclick={() => go("Download queue")}>
+    <ListPlus />Download queue<span class="space"></span>
+    {#if queue?.pending.length}{queue.pending.length}{/if}<ChevronRight />
+  </button>
+{/snippet}
+{#snippet downloadSettingsLink()}
+  <button class="setting" onclick={() => go("Download settings")}>
+    <Settings2 />Download settings<span class="space"></span><ChevronRight />
+  </button>
 {/snippet}
 {#snippet downloadsLink()}
   <button class="setting" onclick={() => go("Downloads")}>
@@ -918,6 +922,7 @@
             <Disc3 />Artists<span class="space"></span>{artists.length}<ChevronRight />
           </button>
           {@render downloadsLink()}
+          {#if queue?.pending.length}{@render queueLink()}{/if}
           <h2>Albums</h2>
           {@render albumGrid(newestFirst(albums))}
           <h2>Playlists</h2>
@@ -939,13 +944,50 @@
             <Palette />Appearance<span class="space"></span><ChevronRight />
           </button>
           <h3>Data & storage</h3>
-          {@render downloadsLink()}
+          {@render downloadSettingsLink()}
           <button class="setting" onclick={() => go("Playback cache")}>
             <Clock3 />Playback cache<span class="space"></span><ChevronRight />
           </button>
           <button class="setting" onclick={() => p.logout().catch((e) => p.tell(e))}>
             Sign out
           </button>
+        {:else if page === "Download queue" && queue}
+          <DownloadQueue {p} {queue} {artist} />
+          {@render downloadSettingsLink()}
+        {:else if page === "Download settings" && queue}
+          <label class="setting">
+            Auto-download favorites<span class="space"></span
+            ><input type="checkbox" bind:checked={queue.plan.automatic} />
+          </label>
+          <p>Save existing and new favorites. Removing a favorite keeps its completed download.</p>
+          <h3>Download quality</h3>
+          <label class="setting">
+            {p.session?.android ? "Wi-Fi" : "Wi-Fi & wired"}<span class="space"></span>
+            <select bind:value={queue.plan.wifi}>
+              <option value={0}>Server default</option>
+              {#each [96, 128, 192, 256, 320] as rate}
+                <option value={rate}>{rate} kbps</option>
+              {/each}
+            </select>
+          </label>
+          {#if p.session?.android}
+            <label class="setting">
+              Mobile data<span class="space"></span>
+              <select bind:value={queue.plan.mobile}>
+                <option value={-1}>Off</option>
+                <option value={0}>Server default</option>
+                {#each [96, 128, 192, 256, 320] as rate}
+                  <option value={rate}>{rate} kbps</option>
+                {/each}
+              </select>
+            </label>
+            <p>With mobile data off, downloads wait for Wi-Fi.</p>
+          {/if}
+          <p>
+            Bitrate limits apply to new downloads when supported by your server. To change a saved
+            track’s quality, remove it and download it again.
+          </p>
+          {@render queueLink()}
         {:else if page === "Playback cache"}
           <label class="setting">
             Size limit<span class="space"></span>
@@ -1030,6 +1072,8 @@
           </label>
         {:else}
           {#if page === "Downloads"}
+            {@render queueLink()}
+            {@render downloadSettingsLink()}
             <p>Kept on this device until you remove them.</p>
           {/if}
           {#if isDetail() && selected}
@@ -1081,22 +1125,16 @@
               >
                 <Shuffle />Shuffle
               </button>
-              {#if page !== "Downloads" && p.online}
+              {#if page !== "Downloads" && queue}
                 <button
                   class="icon"
-                  aria-label={pinning ? "Cancel after this track" : "Download all"}
-                  onclick={downloadList}
+                  aria-label="Download all"
+                  onclick={() => queue?.enqueue(visible)}
                 >
-                  {#if pinning}<X />{:else}<Download />{/if}
+                  <Download />
                 </button>
               {/if}
             </div>
-            {#if pinning}
-              <small>
-                {visible.filter((s) => p.status[s.id] === "downloaded").length} of
-                {visible.length} downloaded
-              </small>
-            {/if}
             {#if page === "Artist"}
               <h2>{selected?.localTracks ? "In your library" : "Popular tracks"}</h2>
             {/if}
@@ -1334,10 +1372,17 @@
           class="setting"
           onclick={() => {
             closeMenu()
-            void p.pin(s, p.status[s.id] === "downloaded")
+            if (p.status[s.id] === "downloaded") void queue?.remove(s)
+            else if (queue?.ids.has(s.id)) queue.cancel(s.id)
+            else if (!p.online && p.status[s.id] === "cached") void queue?.keepLocal(s)
+            else queue?.enqueue([s])
           }}
         >
-          <Download />{p.status[s.id] === "downloaded" ? "Remove download" : "Download"}
+          <Download />{p.status[s.id] === "downloaded"
+            ? "Remove download"
+            : queue?.ids.has(s.id)
+              ? "Cancel download"
+              : "Download"}
         </button>
         {#if p.online}
           <button

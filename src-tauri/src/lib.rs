@@ -133,7 +133,12 @@ async fn files(
                 .collect::<Vec<_>>()))
         }
         "status" => return Ok(json!(media.status(ids).await)),
-        "download" => media.download(first()?).await?,
+        "download" => match bitrate.unwrap_or(0) {
+            rate @ (0 | 96 | 128 | 192 | 256 | 320) => media.download(first()?, rate).await?,
+            _ => return Err("Select a supported audio quality.".into()),
+        },
+        "keepLocal" => media.keep_local(first()?).await?,
+        "cancelDownload" => media.cancel_download(first()?).await,
         "remove" => media.remove(first()?).await?,
         "prefetch" => media.prefetch(ids.into_iter().take(5).collect()),
         "quality" => match bitrate {

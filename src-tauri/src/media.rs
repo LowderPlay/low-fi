@@ -92,7 +92,7 @@ fn audio_key(id: &str) -> String {
 struct Job {
     tmp: PathBuf,
     progress: watch::Sender<Progress>,
-    pin: bool,
+    cancel: watch::Sender<bool>,
     playing: bool,
 }
 
@@ -193,17 +193,40 @@ impl Media {
         result
     }
 
-    pub async fn download(&self, id: &str) -> Result<()> {
-        self.0.store.save(id, true).await
+    pub async fn download(&self, id: &str, bitrate: u64) -> Result<()> {
+        self.0.store.save(id, Some(bitrate)).await
+    }
+
+    pub async fn keep_local(&self, id: &str) -> Result<()> {
+        let store = &self.0.store;
+        let key = audio_key(id);
+        let _guard = store.jobs.lock().await;
+        let saved = store.downloads.join(&key);
+        if !fs::try_exists(&saved).await.map_err(|_| DISK)? {
+            fs::rename(store.cache.join(key), saved)
+                .await
+                .map_err(|_| DISK)?;
+        }
+        Ok(())
+    }
+
+    pub async fn cancel_download(&self, id: &str) {
+        if let Some(job) = self
+            .0
+            .store
+            .jobs
+            .lock()
+            .await
+            .get(&format!("download-{}", audio_key(id)))
+        {
+            job.cancel.send_replace(true);
+        }
     }
 
     pub async fn remove(&self, id: &str) -> Result<()> {
         let store = &self.0.store;
         let key = audio_key(id);
-        let mut jobs = store.jobs.lock().await;
-        if let Some(job) = jobs.get_mut(&key) {
-            job.pin = false
-        }
+        self.cancel_download(id).await;
         match fs::remove_file(store.downloads.join(key)).await {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -227,7 +250,7 @@ impl Media {
         if !ids.is_empty() && store.limit.load(Ordering::Relaxed) > 0 {
             *task = Some(tokio::spawn(async move {
                 for id in ids {
-                    let _ = store.save(&id, false).await;
+                    let _ = store.save(&id, None).await;
                 }
             }));
         }
@@ -253,12 +276,12 @@ impl Media {
 }
 
 impl Store {
-    async fn save(self: &Arc<Self>, id: &str, pin: bool) -> Result<()> {
+    async fn save(self: &Arc<Self>, id: &str, rate: Option<u64>) -> Result<()> {
         let item = Resource {
             id: id.into(),
             cover: false,
         };
-        let mut progress = self.request(item, pin, false).await?;
+        let mut progress = self.request(item, rate, false).await?;
         wait_for(&mut progress, true).await?;
         Ok(())
     }
@@ -266,27 +289,34 @@ impl Store {
     async fn request(
         self: &Arc<Self>,
         item: Resource,
-        pin: bool,
+        rate: Option<u64>,
         playing: bool,
     ) -> Result<watch::Receiver<Progress>> {
         let key = item.key();
+        // Keep permanent transfers independent of concurrent lower-quality playback.
+        let pin = rate.is_some();
+        let job_key = if pin {
+            format!("download-{key}")
+        } else {
+            key.clone()
+        };
         let mut jobs = self.jobs.lock().await;
-        if let Some(job) = jobs.get_mut(&key) {
-            job.pin |= pin;
+        if let Some(job) = jobs.get_mut(&job_key) {
             job.playing |= playing;
             return Ok(job.progress.subscribe());
         }
         let saved = self.downloads.join(&key);
         let cached = self.cache.join(&key);
         for path in [&saved, &cached] {
+            if pin && path == &cached {
+                continue;
+            }
             if let Ok(meta) = fs::metadata(path).await {
                 let size = meta.len().saturating_sub(MIME_BYTES as u64);
                 if size == 0 {
                     continue;
                 }
-                if pin && path == &cached {
-                    fs::rename(&cached, &saved).await.map_err(|_| DISK)?;
-                } else if playing && path == &cached {
+                if playing && path == &cached {
                     if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
                         let _ = file.set_modified(SystemTime::now());
                     }
@@ -307,23 +337,20 @@ impl Store {
         } else {
             server.stream(
                 &item.id,
-                if pin {
-                    0
-                } else {
-                    self.bitrate.load(Ordering::Relaxed)
-                },
+                rate.unwrap_or_else(|| self.bitrate.load(Ordering::Relaxed)),
             )
         };
         let (progress, receiver) = watch::channel(Progress::default());
         let tmp = self
             .cache
             .join(format!(".{key}.{:032x}.partial", rand::random::<u128>()));
+        let (cancel, mut canceled) = watch::channel(false);
         jobs.insert(
-            key.clone(),
+            job_key.clone(),
             Job {
                 tmp: tmp.clone(),
                 progress: progress.clone(),
-                pin,
+                cancel,
                 playing,
             },
         );
@@ -332,15 +359,17 @@ impl Store {
             let mut closed = store.closed.subscribe();
             let outcome = tokio::select! {
                 _=closed.wait_for(|done|*done)=>Err(NETWORK.to_owned()),
-                result=store.transfer(&key, request, item.cover, &tmp, &progress)=>result,
+                _=canceled.changed()=>Err("Download canceled.".to_owned()),
+                result=store.transfer(&job_key, request, item.cover, &tmp, &progress)=>result,
             };
             let mut jobs = store.jobs.lock().await;
-            let job = jobs.remove(&key).unwrap();
-            let dest = if job.pin {
-                &store.downloads
+            let job = jobs.remove(&job_key).unwrap();
+            let outcome = if *job.cancel.borrow() {
+                Err("Download canceled.".to_owned())
             } else {
-                &store.cache
+                outcome
             };
+            let dest = if pin { &store.downloads } else { &store.cache };
             let result = match outcome {
                 Ok(()) => fs::rename(&tmp, dest.join(&key))
                     .await
@@ -349,7 +378,7 @@ impl Store {
             };
             if result.is_err() {
                 let _ = fs::remove_file(&tmp).await;
-            } else if !job.pin {
+            } else if !pin {
                 store.used.fetch_add(
                     progress.borrow().written + MIME_BYTES as u64,
                     Ordering::Relaxed,
@@ -421,7 +450,7 @@ impl Store {
             if progress.receiver_count() == 0 {
                 let jobs = self.jobs.lock().await;
                 let job = &jobs[key];
-                if !job.pin && !job.playing && progress.receiver_count() == 0 {
+                if !job.playing && progress.receiver_count() == 0 {
                     return Err("Prefetch canceled.".into());
                 }
             }
@@ -461,7 +490,7 @@ impl Store {
                 lease
             })
         };
-        let mut progress = self.request(item, false, true).await?;
+        let mut progress = self.request(item, None, true).await?;
         wait_for(&mut progress, false).await?;
         if need_size && progress.borrow().total.is_none() {
             wait_for(&mut progress, true).await?;
@@ -719,6 +748,7 @@ mod tests {
                 let expected = match q["id"].as_str() {
                     "playing" => Some("128"),
                     "next" => Some("256"),
+                    "saved" => Some("320"),
                     _ => None,
                 };
                 assert_eq!(q.get("maxBitRate").map(String::as_str), expected);
@@ -742,7 +772,8 @@ mod tests {
         media.set_bitrate(256);
         media.prefetch(vec!["next".into()]);
         wait_cached(&media, "next").await;
-        media.download("pinned").await.unwrap();
+        media.download("pinned", 0).await.unwrap();
+        media.download("saved", 320).await.unwrap();
         media.set_bitrate(0);
         media.prefetch(vec!["default".into()]);
         wait_cached(&media, "default").await;
@@ -788,7 +819,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(suffix.text().await.unwrap(), "bytes");
-        media.download("song/1").await.unwrap();
+        media.keep_local("song/1").await.unwrap();
         media.clear_cache().await.unwrap();
         assert_eq!(
             media.status(vec!["song/1".into()]).await["song/1"],
@@ -797,6 +828,82 @@ mod tests {
         media.remove("song/1").await.unwrap();
         assert!(media.status(vec!["song/1".into()]).await.is_empty());
         fs::remove_dir_all(&root).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn download_quality_is_independent_of_cached_audio() {
+        use axum::extract::Query;
+        let app = Router::new().route(
+            "/rest/stream.view",
+            get(|Query(q): Query<HashMap<String, String>>| async move {
+                (
+                    [(header::CONTENT_TYPE, "audio/mpeg")],
+                    format!("ID3-{}", q["maxBitRate"]),
+                )
+            }),
+        );
+        let root = root();
+        let media = Media::new(root.clone(), Some(fixture(app).await))
+            .await
+            .unwrap();
+        media.set_bitrate(96);
+        media.prefetch(vec!["same".into()]);
+        wait_cached(&media, "same").await;
+        media.download("same", 320).await.unwrap();
+        assert_eq!(
+            reqwest::get(media.url("same"))
+                .await
+                .unwrap()
+                .text()
+                .await
+                .unwrap(),
+            "ID3-320"
+        );
+        fs::remove_dir_all(root).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancel_stops_an_active_download_and_allows_retry() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = Server::new(
+            &format!("http://{}", listener.local_addr().unwrap()),
+            "fixture",
+            "secret",
+        )
+        .unwrap();
+        let root = root();
+        let media = Media::new(root.clone(), Some(server)).await.unwrap();
+        let worker = media.clone();
+        let transfer = tokio::spawn(async move { worker.download("cancel", 128).await });
+        let (mut socket, _) = timeout(Duration::from_secs(3), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut buf = [0; 1024];
+        assert!(socket.read(&mut buf).await.unwrap() > 0);
+        socket
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: 100\r\n\r\nID3",
+            )
+            .await
+            .unwrap();
+        media.cancel_download("cancel").await;
+        assert_eq!(
+            timeout(Duration::from_secs(2), transfer)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap_err(),
+            "Download canceled."
+        );
+        assert!(media.status(vec!["cancel".into()]).await.is_empty());
+        tokio::spawn(async move { axum::serve(listener, media_app()).await.unwrap() });
+        media.download("cancel", 128).await.unwrap();
+        assert_eq!(
+            media.status(vec!["cancel".into()]).await["cancel"],
+            "downloaded"
+        );
+        fs::remove_dir_all(root).await.unwrap();
     }
 
     #[tokio::test]
@@ -813,7 +920,7 @@ mod tests {
         });
         let root = root();
         let media = Media::new(root.clone(), Some(server)).await.unwrap();
-        assert!(media.download("cut").await.is_err());
+        assert!(media.download("cut", 0).await.is_err());
         assert!(media.status(vec!["cut".into()]).await.is_empty());
         fs::remove_dir_all(&root).await.unwrap();
     }
@@ -830,7 +937,7 @@ mod tests {
             .unwrap();
         let failed = reqwest::get(media.cover_url("unavailable")).await.unwrap();
         assert_eq!(failed.status(), StatusCode::BAD_GATEWAY);
-        media.download("pinned").await.unwrap();
+        media.download("pinned", 0).await.unwrap();
         media.prefetch(vec!["warm".into()]);
         wait_cached(&media, "warm").await;
         let other = Media::new(root.join("other"), None).await.unwrap();

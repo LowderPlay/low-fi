@@ -14,6 +14,16 @@ The Home view combines server playlists, similarity results, favorites, recently
 
 When at most two playable songs remain ahead, use the last playable song as the recommendation seed. Append up to eight choices, preferring tracks outside the last 30 plays. Fall back to random server tracks and the known library. Offline, use only completed local files. A single playable track can repeat. Explicit additions go ahead of the generated tail. If Android suspends the WebView long enough for Media3 to exhaust its batch, the service can replay the last track until the WebView resumes.
 
-Downloads shows only explicitly pinned tracks. Playback cache is managed internally. Temporary copies are playable offline and are never listed as downloads.
+Downloads shows completed manual and automatic downloads. Playback cache is managed internally. Temporary copies are playable offline and are never listed as downloads.
 
-Settings → Playback cache controls a 128 MB to 8 GB temporary budget. Android selects a bitrate cap using the active network transport, with 128 kbps on mobile data and the server default on Wi-Fi. Desktop uses the Wi-Fi and wired preference. The Rust proxy sends maxBitRate for new streams and prefetch requests when a cap is set. Existing files and in-flight transfers keep their quality. New direct downloads use the server default. Pinning a completed temporary copy retains its existing encoding.
+Settings → Playback cache controls a 128 MB to 8 GB temporary budget. Android selects a bitrate cap using the active network transport, with 128 kbps on mobile data and the server default on Wi-Fi. Desktop uses the Wi-Fi and wired preference. The Rust proxy sends maxBitRate for new streams and prefetch requests when a cap is set. Existing files and in-flight transfers keep their quality. A manual offline save of a completed temporary copy retains its existing encoding.
+
+## Permanent downloads
+
+Settings → Download settings controls the active account’s permanent transfers. Favorites are opt-in. The queue merges explicit requests with eligible favorites, deduplicates by song ID and skips completed downloads. Explicit requests take priority. Canceling a favorite or deleting its download excludes it from automatic saving. A new manual request or removing and re-adding the favorite in Low-fi clears that exclusion. Unstarring a song or disabling the feature preserves completed files.
+
+IndexedDB stores the requested tracks, exclusions, preferences and pause state under the server and user key. The controller runs one download at a time while the app is active. Failed items can be retried individually. A reconnect retries outstanding work. Closing the app or suspending the Android WebView can interrupt processing. Incomplete transfers restart from the beginning.
+
+Wi-Fi and wired downloads use the server default unless capped. Mobile downloads are disabled by default on Android. Choosing a mobile bitrate or Server default enables them. Network detection uses the Android media state poll. The controller cancels an active request when it detects a disallowed network or changed quality. A suspended WebView can delay detection. Desktop uses the Wi-Fi and wired preference.
+
+Permanent transfers have separate jobs from streams and prefetch, so a lower-bitrate playback copy cannot replace a requested download. Rust validates responses and renames complete files atomically. Cancellation drops the network request and removes the partial file. Download settings never change playback cache quality.
