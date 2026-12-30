@@ -30,6 +30,7 @@
     X,
     Disc3,
   } from "@lucide/svelte"
+  import { gesture, reveal, reduced } from "./gestures"
   import ArtistBio from "./ArtistBio.svelte"
   import Artists from "./Artists.svelte"
   import DesktopControls from "./DesktopControls.svelte"
@@ -168,11 +169,11 @@
   }
   function back() {
     if (dialog?.open) {
-      dialog.close()
+      closeMenu()
       return
     }
     if (expanded && !wide) {
-      expanded = false
+      dismiss(playerSheet, () => (expanded = false))
       return
     }
     const previous = history.pop()
@@ -232,7 +233,7 @@
   function menu(song: Song, key?: string) {
     menuSong = song
     queueKey = key
-    dialog.showModal()
+    if (!dialog.open) dialog.showModal()
   }
   let request = 0
   async function detail(item: Item, kind: List["kind"], play = false) {
@@ -369,23 +370,33 @@
         }),
       )
   })
-  let swipeX = 0,
-    swipeY = 0
-  function touch(e: TouchEvent) {
-    swipeX = e.touches[0].clientX
-    swipeY = e.touches[0].clientY
+  let playerSheet = $state<HTMLElement>(null!)
+  const skipGesture = { right: () => p.skip(true), left: () => p.skip() }
+  function dismiss(node: HTMLElement, close: () => void) {
+    if (reduced()) return close()
+    const out = node.animate(
+      [
+        { translate: getComputedStyle(node).translate, opacity: 1 },
+        { translate: "0 135px", opacity: 0 },
+      ],
+      { duration: 145, easing: "ease-in" },
+    )
+    out.onfinish = close
   }
-  function swipe(e: TouchEvent, song?: Song) {
-    if (e.target instanceof HTMLInputElement) return
-    const dx = e.changedTouches[0].clientX - swipeX,
-      dy = e.changedTouches[0].clientY - swipeY
-    if (swipeX < 25 || swipeX > width - 25) return
-    if (!song && dy < -45 && Math.abs(dy) > Math.abs(dx)) show("Player")
-    else if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 2) {
-      if (song) {
-        if (dx > 0) p.add(song, true)
-      } else p.skip(dx > 0)
+  function closeMenu() {
+    if (dialog.open) dismiss(dialog, () => dialog.close())
+  }
+  function backdrop(node: HTMLDialogElement) {
+    function outside(e: PointerEvent) {
+      const r = node.getBoundingClientRect()
+      if (
+        e.target === node &&
+        (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+      )
+        closeMenu()
     }
+    node.addEventListener("pointerdown", outside)
+    return () => node.removeEventListener("pointerdown", outside)
   }
   let pinning = $state(false),
     cancel = false
@@ -515,9 +526,18 @@
 {/snippet}
 {#snippet track(s: Song, tracks: Song[], name: string, i: number, album = false)}
   <div
-    class={["track", { highlight: now?.id === s.id, unavailable: !p.online && !p.status[s.id] }]}
+    class={[
+      "track",
+      "swipe-track",
+      { highlight: now?.id === s.id, unavailable: !p.online && !p.status[s.id] },
+    ]}
   >
-    <div class="rowmain" role="group" ontouchstart={touch} ontouchend={(e) => swipe(e, s)}>
+    <span class="next-hint" aria-hidden="true"><ListPlus /></span>
+    <div
+      class="rowmain"
+      role="group"
+      {@attach gesture({ right: () => p.add(s, true), hold: () => menu(s) })}
+    >
       {#if album}<span class="number">{i + 1}</span>{:else}<Cover {p} id={s.coverArt} />{/if}
       <span class="meta">
         <button
@@ -771,7 +791,7 @@
           </button>
         {/if}
       </header>
-      <main class="scroll" bind:this={main}>
+      <main class="scroll" bind:this={main} {@attach reveal(page + (selected?.id || ""))}>
         {#if !p.session?.online}
           <button class="link" onclick={() => (login = true)}>Sign in to stream and refresh</button>
         {/if}
@@ -1104,8 +1124,7 @@
       <div
         class="mini"
         role="group"
-        ontouchstart={touch}
-        ontouchend={(e) => swipe(e)}
+        {@attach gesture({ ...skipGesture, up: () => show("Player") })}
         style:--position={(100 * p.seconds) / (p.duration || 1) + "%"}
       >
         <div class="rowmain">
@@ -1142,8 +1161,8 @@
     {/if}
     {#if !wide}<nav>{@render navigation()}</nav>{/if}
     {#if now && (wide || expanded)}
-      <section class="player">
-        <header>
+      <section class="player" bind:this={playerSheet}>
+        <header {@attach gesture({ down: wide ? undefined : back })}>
           {#if !wide}
             <button class="icon" aria-label="Collapse" onclick={back}><ChevronDown /></button>
           {/if}<span class="meta">
@@ -1168,21 +1187,20 @@
           </button>
         </header>
         {#if panel === "Queue"}
-          <div class="scroll"><Queue {p} {menu} {artist} /></div>
+          <div class="scroll" {@attach reveal(panel)}><Queue {p} {menu} {artist} /></div>
           <div class="compact">
             <span class="meta">
               <strong>{now.title}</strong>{@render byline(now, true)}
             </span>{@render controls()}
           </div>
         {:else}
-          <div class="playing scroll">
+          <div class="playing scroll" {@attach reveal(panel)}>
             {#if panel === "Player"}
               <button
                 class="artwork"
                 aria-label="Track options"
                 onclick={() => menu(now!)}
-                ontouchstart={touch}
-                ontouchend={(e) => swipe(e)}
+                {@attach gesture({ ...skipGesture, down: wide ? undefined : back })}
               >
                 <Cover {p} id={now.coverArt} large />
               </button>
@@ -1255,20 +1273,30 @@
         <p>Pick a track to start listening.</p>
       </section>
     {/if}
-    <dialog bind:this={dialog}>
+    <dialog
+      bind:this={dialog}
+      aria-label="Track options"
+      {@attach backdrop}
+      {@attach gesture({ down: closeMenu })}
+      oncancel={(e) => {
+        e.preventDefault()
+        closeMenu()
+      }}
+    >
+      <div class="handle" aria-hidden="true"></div>
       {#if menuSong}
         {const s = $derived(menuSong)}
-        <div class="track">
+        <div class="track sheet-heading">
           <Cover {p} id={s.coverArt} /><span class="meta">
             <strong>{s.title}</strong>{@render byline(s, true)}
-          </span><button class="icon" aria-label="Close" onclick={() => dialog.close()}>
+          </span><button class="icon" aria-label="Close" onclick={closeMenu}>
             <X />
           </button>
         </div>
         <button
           class="setting"
           onclick={() => {
-            dialog.close()
+            closeMenu()
             p.add(s, true)
           }}
         >
@@ -1277,7 +1305,7 @@
         <button
           class="setting"
           onclick={() => {
-            dialog.close()
+            closeMenu()
             p.add(s)
           }}
         >
@@ -1287,7 +1315,7 @@
           <button
             class="setting"
             onclick={() => {
-              dialog.close()
+              closeMenu()
               p.remove(queueKey!)
             }}
           >
@@ -1297,7 +1325,7 @@
         <button
           class="setting"
           onclick={() => {
-            dialog.close()
+            closeMenu()
             void p.favorite(s)
           }}
         >
@@ -1306,7 +1334,7 @@
         <button
           class="setting"
           onclick={() => {
-            dialog.close()
+            closeMenu()
             void p.pin(s, p.status[s.id] === "downloaded")
           }}
         >
@@ -1316,7 +1344,7 @@
           <button
             class="setting"
             onclick={() => {
-              dialog.close()
+              closeMenu()
               void mix(s)
             }}
           >
@@ -1327,7 +1355,7 @@
           <button
             class="setting"
             onclick={() => {
-              dialog.close()
+              closeMenu()
               albumOf(s)
             }}
           >

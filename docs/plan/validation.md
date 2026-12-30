@@ -5,7 +5,7 @@ Tested with the local synthetic [Subsonic fixture](../../tests/README.md) and 20
 | Check | Result |
 | --- | --- |
 | Frozen pnpm install, Oxfmt, rustfmt, Oxlint, svelte-check and Clippy | Passed |
-| TypeScript tests | 14 passed covering release date ordering, playlist ownership, storage separation, artist and album metadata, autoplay, queue occurrences, offline advance, reorder, prefetch, timed lyrics and accent parsing |
+| TypeScript tests | 15 passed covering gesture direction, release date ordering, playlist ownership, storage separation, artist and album metadata, autoplay, queue occurrences, offline advance, reorder, prefetch, timed lyrics and accent parsing |
 | Rust tests | 10 passed covering bitrate selection, artist and album responses, Subsonic responses, token requests, recommendation fallback, lyrics, concurrent range reads, interrupted transfers, pins and eviction |
 | Linux x86-64 | Release binary launched in a private virtual X display. Connected to the fixture, loaded artwork, played a track and observed changing playback progress and timed lyrics. RPM built. |
 | Android API 37 x86-64 emulator | Installed the debug APK. Verified login, saved credential reuse, recommendations, grouped search, album playback, timed lyrics, Media3 state, background track advance, Android Back and offline queue drag. |
@@ -21,8 +21,14 @@ After a Linux restart with the fixture offline, observed a saved position of 0:0
 
 On Linux, checked the three-column Library grid at 1180 pixels and the two-column artist grid at 360 pixels. Expanded a four-line biography, checked 2025 before 2023 and started playback from the second cover.
 
+On the Android emulator, held a favorite to open its options, dragged the sheet down, swiped right on a track, expanded the mini-player, switched tracks by swiping the artwork and collapsed the player by pulling it down.
+
 ## Still to validate
 
 - Physical ARM64 device with the screen locked on a long drive, Bluetooth changes, audio focus interruptions, Data Saver, intermittent packet loss and low storage. The emulator outage disconnected a local server. It did not reproduce a moving cellular connection.
 - Real Navidrome with and without AudioMuse-AI, actual NaviBeat metadata, server transcoding preferences and a second Subsonic implementation. Test short bodies, unsupported codecs, large playlists and changed passwords.
 - macOS and Windows playback and credential stores. Linux RPM installation on a fresh machine. Release signing and store distribution are outside this development build.
+
+## Emulator observation
+
+One launch immediately after replacing the running APK exited with a native destroyed-mutex error. Relaunch and three subsequent cold starts succeeded. The cause remains unconfirmed.

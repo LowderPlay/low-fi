@@ -3,6 +3,7 @@
   import type { Player } from "./player.svelte"
   import { clock, type Entry, type Song } from "./domain"
   import { availability } from "./library"
+  import { gesture } from "./gestures"
   import Artists from "./Artists.svelte"
   import Cover from "./Cover.svelte"
   import { tick } from "svelte"
@@ -80,7 +81,7 @@
   {const s = $derived(e.song)}
   {const current = $derived(e.key === p.queue.now?.key)}
   <div class={["track", { current, past: !current && i < 0 }]}>
-    <div class="rowmain">
+    <div class="rowmain" {@attach gesture({ hold: () => menu(s, i >= 0 ? e.key : undefined) })}>
       <Cover {p} id={s.coverArt} /><span class="meta">
         <button
           class="hit"
