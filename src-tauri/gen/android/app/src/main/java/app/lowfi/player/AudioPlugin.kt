@@ -3,6 +3,7 @@ package app.lowfi.player
 import android.app.Activity
 import android.content.ComponentName
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -119,6 +120,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun snapshot(player: Player): JSObject {
+        val caps = network?.let { it.getNetworkCapabilities(it.activeNetwork) }
         val ended = player.playbackState == Player.STATE_ENDED
         return JSObject()
             .put("playing", player.playWhenReady && !ended && player.playerError == null)
@@ -128,7 +130,8 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             .put("index", player.currentMediaItemIndex)
             .put("id", player.currentMediaItem?.mediaId ?: JSONObject.NULL)
             .put("ended", ended)
-            .put("metered", network?.isActiveNetworkMetered != false)
+            .put("cellular", caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+                ?: (network?.isActiveNetworkMetered != false))
             .put("connected", network?.activeNetwork != null)
             .apply {
                 if (player.playerError != null) put("error", "Track unavailable")

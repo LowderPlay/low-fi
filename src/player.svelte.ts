@@ -22,7 +22,14 @@ import {
   type Status,
 } from "./domain"
 
-const defaults = { accent: "#ff9367", adaptive: true, limit: 512, mobile: 2 }
+const defaults = {
+  accent: "#ff9367",
+  adaptive: true,
+  limit: 512,
+  mobile: 2,
+  cellularRate: 128,
+  wifiRate: 0,
+}
 const blank = (): Home => ({ songs: [], favorites: [], albums: [], recent: [], playlists: [] })
 export class Player {
   session = $state.raw<Session>()
@@ -39,7 +46,7 @@ export class Player {
   status = $state.raw<Status>({})
   busy = $state.raw<string[]>([])
   online = $state(false)
-  metered = true
+  cellular = true
   notice = $state("")
   timer = 0
   queue = $state.raw<Queue>(empty())
@@ -60,7 +67,7 @@ export class Player {
   constructor() {
     this.audio.onended = () => this.end()
     this.audio.ontimeupdate = () => {
-      this.seconds = this.audio.currentTime
+      if (!this.pending) this.seconds = this.audio.currentTime
     }
     this.audio.ondurationchange = () => {
       const duration = this.audio.duration
@@ -113,6 +120,8 @@ export class Player {
     }
     await files("limit", [], this.settings.limit)
     await this.check()
+    this.cellular = session.android
+    await this.applyQuality()
     if (session.android) await this.poll()
     if (this.song) void this.loadLyrics(this.song)
     if (session.online) void this.refresh()
@@ -314,8 +323,16 @@ export class Player {
   get ready() {
     return playable(this.queue.next, this.online, this.status)
   }
+  async applyQuality() {
+    const bitrate = this.cellular ? this.settings.cellularRate : this.settings.wifiRate
+    await invoke("files", { action: "quality", ids: [], bitrate })
+  }
+  async applyLimit() {
+    await files("limit", [], this.settings.limit)
+    await this.check()
+  }
   prefetch() {
-    const count = this.session?.android && this.metered ? this.settings.mobile : 2
+    const count = this.session?.android && this.cellular ? this.settings.mobile : 2
     void files(
       "prefetch",
       this.online && this.playing ? upcoming(this.queue.next, this.status, count) : [],
@@ -422,6 +439,14 @@ export class Player {
   async toggle() {
     if (!this.song) return
     if (!this.loaded) {
+      if (!this.online && !this.status[this.song.id]) {
+        this.tell(
+          this.session?.online
+            ? "Reconnect to resume this track."
+            : "Sign in to resume this track.",
+        )
+        return
+      }
       this.failed.clear()
       return this.load(this.seconds)
     }
@@ -474,8 +499,10 @@ export class Player {
           })
         }
         this.audio.src = tracks[0].url
-        if (position) this.audio.currentTime = position
+        // WebKit can discard a seek made before the new source is playable.
         await this.audio.play()
+        if (serial !== this.generation) return
+        if (this.seconds > 0) this.audio.currentTime = this.seconds
       }
       if (serial !== this.generation) return
       this.loaded = item.key
@@ -510,8 +537,9 @@ export class Player {
     try {
       const state = await native("state")
       if (this.pending || generation !== this.generation) return
-      if (this.metered !== state.metered) {
-        this.metered = state.metered
+      if (this.cellular !== state.cellular) {
+        this.cellular = state.cellular
+        await this.applyQuality()
         if (this.loaded) this.prefetch()
       }
       if (!state.connected) this.network(false)

@@ -86,9 +86,15 @@ impl Server {
         ])
     }
 
-    pub fn stream(&self, id: &str) -> RequestBuilder {
-        self.request("stream")
-            .query(&[("id", id), ("format", "mp3")])
+    pub fn stream(&self, id: &str, bitrate: u64) -> RequestBuilder {
+        let request = self
+            .request("stream")
+            .query(&[("id", id), ("format", "mp3")]);
+        if bitrate == 0 {
+            request
+        } else {
+            request.query(&[("maxBitRate", bitrate)])
+        }
     }
 
     pub fn cover(&self, id: &str) -> RequestBuilder {
@@ -489,7 +495,7 @@ mod tests {
     async fn auth_and_resource_urls() {
         let mut server = local().await;
         server.ping().await.unwrap();
-        let stream = server.stream("a&b").build().unwrap();
+        let stream = server.stream("a&b", 0).build().unwrap();
         let cover = server.cover("c").build().unwrap();
         assert_eq!(stream.url().path(), "/music/rest/stream.view");
         assert_eq!(cover.url().path(), "/music/rest/getCoverArt.view");

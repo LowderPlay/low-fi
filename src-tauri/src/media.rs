@@ -59,6 +59,7 @@ struct Store {
     cache: PathBuf,
     downloads: PathBuf,
     limit: AtomicU64,
+    bitrate: AtomicU64,
     used: AtomicU64,
     upcoming: StdMutex<Vec<String>>,
     opening: StdMutex<HashMap<String, std::sync::Weak<()>>>,
@@ -115,6 +116,7 @@ impl Media {
             cache: root.join("cache"),
             downloads: root.join("downloads"),
             server,
+            bitrate: AtomicU64::new(0),
             limit: AtomicU64::new(512 << 20),
             used: AtomicU64::new(0),
             upcoming: StdMutex::default(),
@@ -231,6 +233,10 @@ impl Media {
         }
     }
 
+    pub fn set_bitrate(&self, kbps: u64) {
+        self.0.store.bitrate.store(kbps, Ordering::Relaxed);
+    }
+
     pub async fn set_limit(&self, bytes: u64) {
         let store = &self.0.store;
         if bytes == 0 {
@@ -299,7 +305,14 @@ impl Store {
         let request = if item.cover {
             server.cover(&item.id)
         } else {
-            server.stream(&item.id)
+            server.stream(
+                &item.id,
+                if pin {
+                    0
+                } else {
+                    self.bitrate.load(Ordering::Relaxed)
+                },
+            )
         };
         let (progress, receiver) = watch::channel(Progress::default());
         let tmp = self
@@ -695,6 +708,45 @@ mod tests {
         })
         .await
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn bitrate_applies_to_new_streams_and_prefetch_only() {
+        use axum::extract::Query;
+        let app = Router::new().route(
+            "/rest/stream.view",
+            get(|Query(q): Query<HashMap<String, String>>| async move {
+                let expected = match q["id"].as_str() {
+                    "playing" => Some("128"),
+                    "next" => Some("256"),
+                    _ => None,
+                };
+                assert_eq!(q.get("maxBitRate").map(String::as_str), expected);
+                ([(header::CONTENT_TYPE, "audio/mpeg")], BYTES)
+            }),
+        );
+        let root = root();
+        let media = Media::new(root.clone(), Some(fixture(app).await))
+            .await
+            .unwrap();
+        media.set_bitrate(128);
+        assert_eq!(
+            reqwest::get(media.url("playing"))
+                .await
+                .unwrap()
+                .text()
+                .await
+                .unwrap(),
+            BYTES
+        );
+        media.set_bitrate(256);
+        media.prefetch(vec!["next".into()]);
+        wait_cached(&media, "next").await;
+        media.download("pinned").await.unwrap();
+        media.set_bitrate(0);
+        media.prefetch(vec!["default".into()]);
+        wait_cached(&media, "default").await;
+        fs::remove_dir_all(root).await.unwrap();
     }
 
     #[tokio::test]

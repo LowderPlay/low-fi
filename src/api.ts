@@ -9,7 +9,7 @@ export type Device = {
   position: number
   duration: number
   ended: boolean
-  metered: boolean
+  cellular: boolean
   connected: boolean
   error?: string
 }

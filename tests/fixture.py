@@ -180,6 +180,7 @@ class Fixture(BaseHTTPRequestHandler):
             print(method, key if re.fullmatch(r"s[0-9]{1,2}", key) else "", flush=True)
             try:
                 if method in ("stream", "download") and key in self.server.ids:
+                    print("kbps", int(q.get("maxBitRate", "0")), flush=True)
                     return self.send_body("audio/mpeg", self.server.tone)
                 if method == "getCoverArt":
                     return self.send_body("image/jpeg", self.server.art[key])

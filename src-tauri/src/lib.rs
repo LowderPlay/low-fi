@@ -115,6 +115,7 @@ async fn files(
     action: String,
     ids: Vec<String>,
     limit: Option<u64>,
+    bitrate: Option<u64>,
 ) -> Result<Value, String> {
     let media = active(&state)?.media;
     let first = || ids.first().map(String::as_str).ok_or("Select a track.");
@@ -135,6 +136,10 @@ async fn files(
         "download" => media.download(first()?).await?,
         "remove" => media.remove(first()?).await?,
         "prefetch" => media.prefetch(ids.into_iter().take(5).collect()),
+        "quality" => match bitrate {
+            Some(rate @ (0 | 96 | 128 | 192 | 256 | 320)) => media.set_bitrate(rate),
+            _ => return Err("Select a supported audio quality.".into()),
+        },
         "limit" => {
             media
                 .set_limit(limit.unwrap_or(512).clamp(64, 8192) << 20)
