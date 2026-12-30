@@ -137,9 +137,13 @@ impl Media {
             .local_addr()
             .map_err(|_| "Could not start playback.")?;
         let token = format!("{:032x}", rand::random::<u128>());
-        let app = Router::new()
-            .route(&format!("/{token}/{{key}}"), get(serve))
-            .with_state(store.clone());
+        let app = Router::new().route(&format!("/{token}/{{key}}"), get(serve));
+        #[cfg(any(target_os = "android", test))]
+        let app = app.route(
+            &format!("/{token}/{{key}}/favorite"),
+            axum::routing::put(favorite).delete(favorite),
+        );
+        let app = app.with_state(store.clone());
         let listener = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
@@ -641,6 +645,36 @@ fn range(value: &str, size: u64) -> Option<(u64, u64)> {
     (start < end).then_some((start, end))
 }
 
+// The Android media service can outlive an active WebView. Only accept native
+// requests for registered audio URLs and never expose upstream credentials.
+#[cfg(any(target_os = "android", test))]
+async fn favorite(
+    State(store): State<Arc<Store>>,
+    Path(key): Path<String>,
+    method: Method,
+    headers: HeaderMap,
+) -> StatusCode {
+    if headers.contains_key(header::ORIGIN) || !headers.contains_key("x-lowfi-player") {
+        return StatusCode::FORBIDDEN;
+    }
+    let item = store.tokens.lock().unwrap().get(&key).cloned();
+    let Some(item) = item.filter(|item| !item.cover) else {
+        return StatusCode::NOT_FOUND;
+    };
+    let Some(server) = &store.server else {
+        return StatusCode::SERVICE_UNAVAILABLE;
+    };
+    let action = if method == Method::PUT {
+        "star"
+    } else {
+        "unstar"
+    };
+    match server.api(action, serde_json::json!({"id":item.id})).await {
+        Ok(_) => StatusCode::NO_CONTENT,
+        Err(_) => StatusCode::BAD_GATEWAY,
+    }
+}
+
 async fn serve(
     State(store): State<Arc<Store>>,
     Path(key): Path<String>,
@@ -737,6 +771,66 @@ mod tests {
         })
         .await
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn notification_favorites_only_target_registered_songs() {
+        use axum::{extract::Query, Json};
+        let app = Router::new().route(
+            "/rest/{method}",
+            get(
+                |Path(method): Path<String>, Query(q): Query<HashMap<String, String>>| async move {
+                    assert_eq!(q["id"], "track");
+                    assert!(matches!(method.as_str(), "star.view" | "unstar.view"));
+                    Json(
+                        serde_json::json!({"subsonic-response":{"status":"ok","version":"1.16.1"}}),
+                    )
+                },
+            ),
+        );
+        let root = root();
+        let media = Media::new(root.clone(), Some(fixture(app).await))
+            .await
+            .unwrap();
+        let client = reqwest::Client::new();
+        let url = format!("{}/favorite", media.url("track"));
+        assert_eq!(
+            client.put(&url).send().await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            client
+                .put(&url)
+                .header("X-Lowfi-Player", "1")
+                .header("Origin", "null")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            client
+                .put(format!("{}/favorite", media.cover_url("art")))
+                .header("X-Lowfi-Player", "1")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        for request in [client.put(&url), client.delete(&url)] {
+            assert_eq!(
+                request
+                    .header("X-Lowfi-Player", "1")
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::NO_CONTENT
+            );
+        }
+        fs::remove_dir_all(root).await.unwrap();
     }
 
     #[tokio::test]

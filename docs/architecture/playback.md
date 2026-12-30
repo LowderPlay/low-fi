@@ -27,3 +27,7 @@ IndexedDB stores the requested tracks, exclusions, preferences and pause state u
 Wi-Fi and wired downloads use the server default unless capped. Mobile downloads are disabled by default on Android. Choosing a mobile bitrate or Server default enables them. Network detection uses the Android media state poll. The controller cancels an active request when it detects a disallowed network or changed quality. A suspended WebView can delay detection. Desktop uses the Wi-Fi and wired preference.
 
 Permanent transfers have separate jobs from streams and prefetch, so a lower-bitrate playback copy cannot replace a requested download. Rust validates responses and renames complete files atomically. Cancellation drops the network request and removes the partial file. Download settings never change playback cache quality.
+
+## Android favorites
+
+The Android Media3 service attaches a heart to the current track. It sends a native PUT or DELETE to the session’s loopback endpoint for the registered song. Rust resolves the song ID and calls star or unstar with the active account. The service updates the icon after server confirmation and increments a revision that the UI checks when polling resumes. In-app changes send the updated set of favorites to the service. An offline toggle reports a failure and keeps the existing state.

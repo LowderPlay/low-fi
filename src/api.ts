@@ -4,6 +4,7 @@ export const api = <T>(method: string, params: object = {}) => invoke<T>("api", 
 export const files = <T = void>(action: string, ids: string[] = [], limit?: number) =>
   invoke<T>("files", { action, ids, limit })
 export type Device = {
+  favoriteRevision: number
   playing: boolean
   id?: string
   position: number
@@ -13,10 +14,10 @@ export type Device = {
   connected: boolean
   error?: string
 }
-export type NativeTrack = Pick<Song, "title" | "artist" | "id"> & { url: string }
+export type NativeTrack = Pick<Song, "title" | "artist" | "id"> & { url: string; songId: string }
 export const native = (
   action: string,
-  tracks?: NativeTrack[],
+  tracks?: NativeTrack[] | { id: string }[],
   position?: number,
   paused?: boolean,
 ) => invoke<Device>("audio", { action, tracks, position, paused })

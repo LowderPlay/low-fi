@@ -158,6 +158,16 @@ export function shuffle<T>(input: T[]) {
   return a
 }
 
+export function instantMix(seed: Song, recommendations: Song[] = []): List {
+  return {
+    id: "instant:" + seed.id,
+    kind: "Mix",
+    name: "Based on " + seed.title,
+    coverArt: seed.coverArt,
+    tracks: [seed, ...unique(recommendations).filter((s) => s.id && s.title && s.id !== seed.id)],
+  }
+}
+
 // Generated entries stay behind explicit requests, including duplicate occurrences.
 export function enqueue(next: Entry[], item: Entry, first: boolean) {
   let index = first ? 0 : next.length

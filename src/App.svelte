@@ -33,6 +33,7 @@
   import { gesture, reveal, reduced } from "./gestures"
   import DownloadQueue from "./DownloadQueue.svelte"
   import Description from "./Description.svelte"
+  import TrackTitle from "./TrackTitle.svelte"
   import Artists from "./Artists.svelte"
   import DesktopControls from "./DesktopControls.svelte"
   import {
@@ -147,9 +148,6 @@
   )
   let canPlay = $derived(visible.filter((s) => p.online || p.status[s.id]))
   let accountKey = $derived(p.session?.key || "")
-  function liked(song: Song) {
-    return p.home.favorites.some((s) => s.id === song.id)
-  }
   function rememberSearch() {
     if (!query.trim()) return
     recent = [query.trim(), ...recent.filter((t) => t !== query.trim())].slice(0, 5)
@@ -282,15 +280,6 @@
       else if (page === kind && selected?.id === item.id) selected = list
     } else p.tell("Open this collection when connected to save its track list.")
   }
-  async function mix(s: Song) {
-    const item = {
-      id: s.id,
-      artistId: s.artistId,
-      coverArt: s.coverArt,
-      name: "Based on " + s.title,
-    }
-    await detail(item, "Mix")
-  }
   async function discover() {
     if (!p.online) return
     const s = p.song || p.home.favorites[0] || p.home.songs[0]
@@ -402,6 +391,9 @@
     return () => node.removeEventListener("pointerdown", outside)
   }
   const queue = $derived(p.downloads)
+  $effect(() => {
+    if (p.session?.android) void p.syncFavorites()
+  })
   $effect(() => queue?.persist())
   $effect(() => queue?.sync())
   onMount(() => {
@@ -545,7 +537,7 @@
             menu(s)
           }}
         >
-          <strong>{s.title}</strong>
+          <TrackTitle {p} song={s} />
         </button>
         {#if !album || s.artist !== selected?.artist}
           {@render byline(s, page === "Artist" || (wide && !album))}
@@ -1167,7 +1159,7 @@
         <div class="rowmain">
           <Cover {p} id={now.coverArt} /><span class="meta">
             <button class="hit" onclick={() => show("Player")}>
-              <strong>{now.title}</strong>
+              <TrackTitle {p} song={now} />
             </button>{@render byline(now, wide)}
           </span>
         </div>
@@ -1227,7 +1219,7 @@
           <div class="scroll" {@attach reveal(panel)}><Queue {p} {menu} {artist} /></div>
           <div class="compact">
             <span class="meta">
-              <strong>{now.title}</strong>{@render byline(now, true)}
+              <TrackTitle {p} song={now} />{@render byline(now, true)}
             </span>{@render controls()}
           </div>
         {:else}
@@ -1274,10 +1266,11 @@
                 <strong class="title">{now.title}</strong>{@render byline(now, true)}
               </span><button
                 class="icon active"
-                aria-label="Favorite"
+                aria-label={p.liked(now) ? "Remove from favorites" : "Favorite"}
+                aria-pressed={p.liked(now)}
                 onclick={() => p.favorite(now!)}
               >
-                <Heart fill={liked(now) ? "currentColor" : "none"} />
+                <Heart fill={p.liked(now) ? "currentColor" : "none"} />
               </button>
             </div>
             <input
@@ -1325,7 +1318,7 @@
         {const s = $derived(menuSong)}
         <div class="track sheet-heading">
           <Cover {p} id={s.coverArt} /><span class="meta">
-            <strong>{s.title}</strong>{@render byline(s, true)}
+            <TrackTitle {p} song={s} />{@render byline(s, true)}
           </span><button class="icon" aria-label="Close" onclick={closeMenu}>
             <X />
           </button>
@@ -1366,7 +1359,9 @@
             void p.favorite(s)
           }}
         >
-          <Heart />{liked(s) ? "Remove from favorites" : "Favorite"}
+          <Heart fill={p.liked(s) ? "currentColor" : "none"} />{p.liked(s)
+            ? "Remove from favorites"
+            : "Favorite"}
         </button>
         <button
           class="setting"
@@ -1389,7 +1384,7 @@
             class="setting"
             onclick={() => {
               closeMenu()
-              void mix(s)
+              p.instantMix(s)
             }}
           >
             <Radio />Start instant mix

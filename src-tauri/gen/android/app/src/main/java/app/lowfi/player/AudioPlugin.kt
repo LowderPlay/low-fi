@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -96,6 +97,10 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                 player.stop()
                 player.clearMediaItems()
             }
+            "favorites" -> {
+                val tracks = args.getJSONArray("tracks")
+                PlaybackService.updateFavorites(List(tracks.length()) { tracks.getJSONObject(it).getString("id") }.toSet())
+            }
             "state" -> Unit
             else -> error("Invalid playback action")
         }
@@ -108,6 +113,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             val uri = Uri.parse(track.getString("url"))
             require(uri.scheme == "http" && uri.host == "127.0.0.1")
             val metadata = MediaMetadata.Builder()
+                .setExtras(Bundle().apply { putString("songId", track.getString("songId")) })
                 .setTitle(track.getString("title"))
                 .setArtist(track.optString("artist"))
                 .build()
@@ -123,6 +129,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         val caps = network?.let { it.getNetworkCapabilities(it.activeNetwork) }
         val ended = player.playbackState == Player.STATE_ENDED
         return JSObject()
+            .put("favoriteRevision", PlaybackService.favoriteRevision)
             .put("playing", player.playWhenReady && !ended && player.playerError == null)
             .put("buffering", player.playbackState == Player.STATE_BUFFERING)
             .put("position", player.currentPosition.coerceAtLeast(0) / 1000.0)

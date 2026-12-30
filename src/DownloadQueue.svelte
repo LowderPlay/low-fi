@@ -4,6 +4,7 @@
   import type { Player } from "./player.svelte"
   import type { Credit } from "./domain"
   import Cover from "./Cover.svelte"
+  import TrackTitle from "./TrackTitle.svelte"
   import Artists from "./Artists.svelte"
   let { p, queue, artist }: { p: Player; queue: Downloads; artist: (credit: Credit) => void } =
     $props()
@@ -26,7 +27,7 @@
       <div class="rowmain">
         <Cover {p} id={song.coverArt} />
         <span class="meta">
-          <strong>{song.title}</strong>
+          <TrackTitle {p} {song} />
           <small>
             <Artists item={song} open={artist} /> ·
             {failure ? "Failed" : song.id === queue.active ? "Downloading" : "Queued"}

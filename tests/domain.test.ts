@@ -131,3 +131,12 @@ test("undo restores the selected occurrence around the live cursor and keeps lat
   assert.deepEqual(previous.restore(previous.queue), restored)
   assert.equal(change.restore(empty()).now, undefined)
 })
+
+import { instantMix } from "../src/domain"
+
+test("instant mixes are playable immediately and never repeat the seed in the recommendations", () => {
+  assert.deepEqual(instantMix(first.song).tracks, [first.song])
+  const mix = instantMix(first.song, [last.song, copy.song, last.song, missing.song])
+  assert.deepEqual(mix.tracks, [first.song, last.song, missing.song])
+  assert.notEqual(mix.id, first.song.id)
+})

@@ -4,6 +4,7 @@
   import { clock, type Entry, type Song } from "./domain"
   import { availability } from "./library"
   import { gesture } from "./gestures"
+  import TrackTitle from "./TrackTitle.svelte"
   import Artists from "./Artists.svelte"
   import Cover from "./Cover.svelte"
   import { tick } from "svelte"
@@ -106,7 +107,7 @@
             menu(s, current ? undefined : e.key)
           }}
         >
-          <strong>{s.title}</strong>
+          <TrackTitle {p} song={s} />
         </button>
         <small><Artists item={s} open={artist} /></small>
       </span><span class="time">{clock(s.duration)}</span>

@@ -2,6 +2,8 @@
 
 The selected direction uses a charcoal background, compact type, large covers and a persistent bottom player. Discovery and favorites lead Home. Search replaces the history shortcut at the top. The bottom destinations are Home, Favorites and Library. Search opens with focus in the field and retains local results if coverage drops.
 
+Show a small filled heart after a favorited song’s title in library rows, search, downloads, the queue, compact players and track options. The expanded player and Android media notification offer a toggle. Start instant mix plays the selected song immediately, then adds similar songs to the queue.
+
 ## Browsing the library
 
 On Home, tap the play button on a Made for you mix, playlist or album cover to start playback without leaving Home. Tap elsewhere on the cover to open its track list.

@@ -5,6 +5,7 @@ import { api, connect, files, native, type Account, type Session } from "./api"
 import {
   empty,
   continuation,
+  instantMix,
   followNative,
   enqueue,
   entry,
@@ -226,9 +227,24 @@ export class Player {
       )
     return this.covers.get(id)!
   }
+  private favoriteIds = $derived(new Set(this.home.favorites.map((s) => s.id)))
+  private favoriteRevision = 0
+  liked(song: Song) {
+    return this.favoriteIds.has(song.id)
+  }
+  async syncFavorites() {
+    try {
+      await native(
+        "favorites",
+        this.home.favorites.map(({ id }) => ({ id })),
+      )
+    } catch (e) {
+      this.tell(e)
+    }
+  }
   async favorite(song: Song) {
     const old = this.home.favorites
-    const liked = old.some((s) => s.id === song.id)
+    const liked = this.liked(song)
     try {
       await api(liked ? "unstar" : "star", { id: song.id })
       this.home = {
@@ -324,7 +340,24 @@ export class Player {
       )
       if (!songs.length) return
       committed = true
-      this.append(songs)
+      const source = this.queue.source
+      if (
+        source?.kind === "Mix" &&
+        source.id === "instant:" + seed.song.id &&
+        !seed.autoplay &&
+        !this.queue.next.length
+      ) {
+        const list = instantMix(seed.song, mix.length ? mix : songs)
+        const tail = list.tracks.slice(1).filter((song) => !this.removed.has(song.id))
+        if (tail.length) {
+          this.lists = {
+            ...this.lists,
+            ["Mix:" + list.id]: { ...list, tracks: [seed.song, ...tail] },
+          }
+          this.queue = { ...this.queue, next: tail.map(entry) }
+          this.remember(tail)
+        } else this.append(songs)
+      } else this.append(songs)
       this.updateUpcoming()
     } finally {
       this.filling = false
@@ -356,6 +389,7 @@ export class Player {
     )
     return entries.map(({ song, key }, i) => ({
       id: key,
+      songId: song.id,
       title: song.title,
       artist: song.artist || "",
       url: urls[i],
@@ -407,6 +441,11 @@ export class Player {
     this.remember([song])
     this.updateUpcoming()
     this.tell(first ? "Playing next" : "Added to queue")
+  }
+  instantMix(seed: Song) {
+    const list = instantMix(seed)
+    this.lists = { ...this.lists, ["Mix:" + list.id]: list }
+    this.start(list.tracks, list.name, false, { id: list.id, kind: "Mix" })
   }
   start(tracks: Song[], name: string, random = false, source?: Queue["source"]) {
     const next = (random ? shuffle(tracks) : tracks).map(entry)
@@ -575,6 +614,10 @@ export class Player {
         if (this.loaded) this.prefetch()
       }
       if (!state.connected) this.network(false)
+      if (state.favoriteRevision !== this.favoriteRevision && this.online && !this.refreshing) {
+        this.favoriteRevision = state.favoriteRevision
+        void this.refresh()
+      }
       if (!state.id || !this.loaded) return
       const resumed = !this.playing && state.playing
       this.playing = state.playing
