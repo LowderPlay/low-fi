@@ -29,6 +29,8 @@
   import BrowseControls from "./BrowseControls.svelte"
   import {
     extendShuffle,
+    discoverDaily,
+    libraryMixes,
     preferences,
     sorted,
     albumCatalog,
@@ -43,6 +45,7 @@
   import SignIn from "./SignIn.svelte"
   import Description from "./Description.svelte"
   import {
+    credits,
     downloads,
     availability,
     artistCatalog,
@@ -72,7 +75,7 @@
   import { legible, accent } from "../../../shared/lib/theme"
   const p = new Player()
   const settings = [
-    ["Home screen", House, "Current track mix and rows per page"],
+    ["Home screen", House, "Made for you and rows per page"],
     ["Appearance", Palette, "Accent color and cover art"],
     ["Playback", Play, "Recommendations and server sharing"],
     ["Streaming", Wifi, "Audio quality and cache"],
@@ -383,6 +386,72 @@
     }
   }
 
+  const naviBeat = $derived(personalMixes(playlists, p.account.user))
+  const visibleNaviBeat = $derived(naviBeat.filter((item) => !p.hiddenNaviBeat.includes(item.id)))
+  const localMixes = $derived(libraryMixes(p.catalog, p.home.favorites, p.settings))
+  const daily = $derived(p.lists["Home:daily"])
+  const mixes = $derived([
+    ...(p.settings.daily && daily ? [daily] : []),
+    ...(recommend ? [recommend] : []),
+    ...localMixes,
+  ])
+
+  const previewsInFlight = new Map<string, Promise<Song[]>>()
+  function preview(song: Song) {
+    const key = JSON.stringify([accountKey, p.engine, song.id])
+    const pending = previewsInFlight.get(key)
+    if (pending) return pending
+    const result = api<{ songs: Song[] }>("mix", {
+      id: song.id,
+      artistId: song.artistId,
+      origin: song.origin,
+    })
+      .then(({ songs }) => songs)
+      .finally(() => previewsInFlight.delete(key))
+    previewsInFlight.set(key, result)
+    return result
+  }
+
+  let day = $state("")
+  $effect(() => {
+    if (!foreground || !p.settings.daily) return
+    let timer: ReturnType<typeof setTimeout>
+    function refreshDay() {
+      const now = new Date()
+      day = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
+        .toISOString()
+        .slice(0, 10)
+      timer = setTimeout(refreshDay, now.setHours(24, 0, 0, 0) - Date.now())
+    }
+    refreshDay()
+    return () => clearTimeout(timer)
+  })
+  $effect(() => {
+    if (login || !p.online || !p.settings.daily || !day || daily?.created === day) return
+    let stale = false
+    void discoverDaily(day, p.home.favorites, p.home.songs, preview).then((list) => {
+      if (stale || !list) return
+      p.lists = { ...p.lists, "Home:daily": list }
+      p.remember(list.tracks)
+    })
+    return () => {
+      stale = true
+    }
+  })
+
+  function mixArtists(mix: List) {
+    return [...new Map(mix.tracks.flatMap(credits).map((c) => [c.id || c.name, c])).values()].slice(
+      0,
+      3,
+    )
+  }
+
+  function selectMix(mix: List, play = false) {
+    p.lists = { ...p.lists, ["Mix:" + mix.id]: mix }
+    if (play) p.start(mix.tracks, mix.name, false, { id: mix.id, kind: mix.kind })
+    else void go("Mix", mix)
+  }
+
   const seed = $derived(p.song || p.home.favorites[0] || p.home.songs[0])
   $effect(() => {
     if (login || !p.settings.basedOn || !seed) {
@@ -394,12 +463,8 @@
     if (recommend?.id !== song.id || recommend.engine !== engine) recommend = undefined
     if (!p.online || recommend) return
     let stale = false
-    void api<{ songs: Song[] }>("mix", {
-      id: song.id,
-      artistId: song.artistId,
-      origin: song.origin,
-    })
-      .then(({ songs }) => {
+    void preview(song)
+      .then((songs) => {
         if (stale || !songs.length) return
         recommend = {
           engine,
@@ -414,8 +479,8 @@
         p.lists = { ...p.lists, ["Mix:" + song.id]: recommend }
         p.remember(songs)
       })
-      .catch(() => {
-        if (!stale) console.warn("Home mix unavailable")
+      .catch((error) => {
+        if (!stale) console.warn("Home mix unavailable", error?.kind)
       })
     return () => {
       stale = true
@@ -790,22 +855,22 @@
 {/snippet}
 {#snippet shelf(items: Item[], kind: "Album" | "Playlist", includeMix = false)}
   <div class="shelf">
-    {#if includeMix && recommend}
-      {const mix = $derived(recommend)}
+    {#each includeMix ? mixes : [] as mix (mix.id)}
       <div class="tile">
-        <button onclick={() => go("Mix", mix)}>
+        <button onclick={() => selectMix(mix)}>
           <Cover {p} item={mix} /><strong>{mix.name}</strong>
         </button>
         <small>
-          {#each mix.tracks.slice(0, 3) as t, i}
-            {#if i}{", "}{/if}<Artists item={t} open={artist} />
-          {/each}
+          {const mixCredits = $derived(mixArtists(mix))}
+          {#if mixCredits.length}
+            <Artists item={{ artists: mixCredits }} open={artist} />
+          {:else}
+            Low-fi
+          {/if}
         </small>
-        {@render quickPlay(mix.name, () =>
-          p.start(mix.tracks, mix.name, false, { id: mix.id, kind: mix.kind }),
-        )}
+        {@render quickPlay(mix.name, () => selectMix(mix, true))}
       </div>
-    {/if}
+    {/each}
     {#each items as item}
       <div class="tile">
         <a
@@ -937,10 +1002,9 @@
           <button class="link" onclick={() => (login = true)}>Sign in to stream and refresh</button>
         {/if}
         {#if page === "Home"}
-          {const mixes = $derived(personalMixes(playlists, p.account.user))}
-          {#if recommend || mixes.length}
+          {#if mixes.length || visibleNaviBeat.length}
             <h2>Made for you</h2>
-            {#key !!recommend}{@render shelf(mixes, "Playlist", true)}{/key}
+            {@render shelf(visibleNaviBeat, "Playlist", true)}
           {:else if previews.length}
             <h2>Recently added</h2>
             {@render shelf(previews, "Album")}
@@ -1144,7 +1208,7 @@
             <LogOut />Sign out
           </button>
         {:else if page === "Home screen"}
-          <HomeSettings {p} />
+          <HomeSettings {p} playlists={naviBeat} />
         {:else if page === "Playback"}
           <PlaybackSettings {p} />
         {:else if page === "Streaming"}

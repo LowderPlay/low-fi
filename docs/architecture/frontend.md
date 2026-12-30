@@ -31,7 +31,7 @@ Library categories, Favorites, Downloads and search results render in batches of
 
 ## Home and artwork
 
-The listening page persists Home, artwork and desktop volume wheel preferences with the other device settings. Turning off Based on current track stops Home mix requests and invalidates pending responses. Playback continuation and server playlists are independent.
+The listening page persists Home, artwork and desktop volume wheel preferences with the other device settings. Each Low-fi mix has a device visibility preference. Disabling Discover Daily or the current-track mix stops that card from requesting or applying previews. NaviBeat visibility is stored by account key and playlist ID, so renaming a playlist preserves its setting. These preferences only filter Made for you. When no cards remain, Home falls back to Recently added if albums are available.
 
 HomeRows uses horizontal scroll snapping and mounts the current page and its neighbors. Track selection uses the absolute index in the full section. Favorites and playlists come from the account snapshot. Entering the last Library shuffle page online requests another random batch. Append unseen IDs only if the original list is still current. A failed request leaves existing pages usable.
 

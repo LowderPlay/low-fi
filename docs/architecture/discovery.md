@@ -1,7 +1,14 @@
 # Discovery on a personal server
 
-Made for you includes generated playlists only when the server supplies an owner matching the signed-in username exactly. Apply this check to live and cached results. Admin visibility, public access and a matching title do not establish ownership. Shared playlists remain browsable in Library and Search. The recommendation based on the listener’s track is independent of playlist ownership.
+Made for you includes NaviBeat playlists only when the server supplies an owner matching the signed-in username exactly. Apply this check to live and cached results. Admin visibility, public access and a matching title do not establish ownership. Shared playlists remain browsable in Library and Search. The recommendation based on the listener’s track is independent of playlist ownership.
 
+## Low-fi mixes
+
+The browse feature builds up to 25 tracks per mix. Discover Daily rotates through favorites by local calendar day, falling back to Library shuffle. It requests previews for up to two different artists, interleaves successful results, deduplicates song IDs and prefers external tracks. It skips seeds, favorites and songs with reported plays, then limits each known artist to two songs. Missing play counts can include familiar music. The current-track card shares concurrent preview requests for the same account, engine and song.
+
+The last successful daily selection stays in the account snapshot under `Home:daily` until replaced, including offline or after a failed refresh. No audio download is requested to populate a card. Deep Cuts and On Repeat use the account’s known tracks. Deep Cuts selects nonfavorites by favorite artists with fewer than two reported plays. On Repeat orders songs with at least two plays by descending play count. Empty cards disappear.
+
+## Server discovery
 
 See [track continuation](continuation.md) for the implemented playback engines. The discovery proposals below are based on published documentation checked 30 December 2026. Compatibility with deployed servers still needs testing.
 

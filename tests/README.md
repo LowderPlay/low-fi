@@ -28,7 +28,7 @@ Use `python3 tests/fixture.py --fast` for one-second tones and 45 occurrences in
 
 ## Home and artwork
 
-Slow Motion omits the track cover ID. All That Remains points to an unavailable image. Expect artist photos for both, then disc icons when the fallback is off. In Settings → Home screen disable Current track mix, set Playlists to two rows and reopen Home. Expect Daily Mix first and three playlist pages ending with After Dark. Swipe back to the first page. Reach the final Library shuffle page and check for one more random batch. The fixture returns the same IDs, so the list should stay the same length.
+Slow Motion omits the track cover ID. All That Remains points to an unavailable image. Expect artist photos for both, then disc icons when the fallback is off. In Settings → Home screen disable all Low-fi mixes, set Playlists to two rows and reopen Home. Expect Daily Mix first and three playlist pages ending with After Dark. Swipe back to the first page. Hide Daily Mix in the NaviBeat settings and verify it remains in Playlists after restart. Enable Discover Daily with Current track mix still off and open the new card. Reach the final Library shuffle page and check for one more random batch. The fixture returns the same IDs, so the list should stay the same length.
 
 ## Automatic paging and live playback
 

@@ -48,6 +48,9 @@ const defaults = {
   adaptive: true,
   artistFallback: true,
   basedOn: true,
+  daily: true,
+  deepCuts: true,
+  onRepeat: true,
   favoriteRows: 0,
   playlistRows: 4,
   shuffleRows: 8,
@@ -67,6 +70,7 @@ export class Player {
     ...defaults,
     ...JSON.parse(localStorage.getItem("settings") || "{}"),
   }) as typeof defaults
+  hiddenNaviBeat = $state.raw<string[]>([])
   home = $state.raw<Home>(blank())
   catalog = $state.raw<Song[]>([])
   origins = $derived(
@@ -209,6 +213,7 @@ export class Player {
     this.queueTimer = undefined
     this.saved = undefined
     this.session = session
+    this.hiddenNaviBeat = JSON.parse(localStorage.getItem(session.key + ":hiddenNaviBeat") || "[]")
     this.revision = 0
     this.run = 0
     this.waiting = undefined
