@@ -23,6 +23,8 @@ On Linux, checked the three-column Library grid at 1180 pixels and the two-colum
 
 On the Android emulator, held a favorite to open its options, dragged the sheet down, swiped right on a track, expanded the mini-player, switched tracks by swiping the artwork and collapsed the player by pulling it down.
 
+On Android API 37, a vertical swipe starting on Made for you stayed trapped before the fix. Repeated the same gesture after the fix and verified that Home scrolled. Checked vertical scrolling from Search filters and horizontal scrolling within Recently played.
+
 ## Still to validate
 
 - Physical ARM64 device with the screen locked on a long drive, Bluetooth changes, audio focus interruptions, Data Saver, intermittent packet loss and low storage. The emulator outage disconnected a local server. It did not reproduce a moving cellular connection.

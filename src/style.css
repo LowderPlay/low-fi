@@ -136,12 +136,18 @@ main,
 .meta {
   text-align: left;
 }
-.scroll,
-.shelf,
-.filters {
+.scroll {
   overflow: auto;
   scrollbar-width: none;
   overscroll-behavior: contain;
+}
+.shelf,
+.filters {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  /* Let vertical swipes reach the surrounding page in Android WebView. */
+  overscroll-behavior-x: contain;
 }
 .scroll::-webkit-scrollbar,
 .shelf::-webkit-scrollbar,
