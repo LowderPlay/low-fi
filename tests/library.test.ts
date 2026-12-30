@@ -1,7 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
-  storage,
+  downloads,
+  availability,
   artistCatalog,
   localArtist,
   albumInfo,
@@ -17,10 +18,16 @@ const track = {
   album: "Early",
   genre: "Ambient",
 }
-test("cache promotion moves a track out of cache without duplicating it", () => {
+test("Downloads only shows explicit downloads once", () => {
   const tracks = [track, track, { ...track, id: "two" }]
-  assert.deepEqual(storage(tracks, { one: "cached" }), { downloads: [], cache: [track] })
-  assert.deepEqual(storage(tracks, { one: "downloaded" }), { downloads: [track], cache: [] })
+  assert.deepEqual(downloads(tracks, { one: "cached" }), [])
+  assert.deepEqual(downloads(tracks, { one: "downloaded", two: "cached" }), [track])
+})
+test("temporary copies look like other streams online and remain playable offline", () => {
+  assert.equal(availability("cached", true), availability(undefined, true))
+  assert.equal(availability("cached", false), "available offline")
+  assert.equal(availability(undefined, false), "needs connection")
+  assert.equal(availability("downloaded", true), "downloaded")
 })
 test("artist navigation distinguishes same-name artists and merges multiple credits", () => {
   const other = { ...track, id: "two", artistId: "r2", albumId: "a2" }

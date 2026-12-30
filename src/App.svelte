@@ -33,7 +33,8 @@
   import Artists from "./Artists.svelte"
   import DesktopControls from "./DesktopControls.svelte"
   import {
-    storage,
+    downloads,
+    availability,
     artistCatalog,
     localArtist,
     albumInfo,
@@ -41,7 +42,7 @@
     personalMixes,
   } from "./library"
   import { Player } from "./player.svelte"
-  import { api, files } from "./api"
+  import { api } from "./api"
   import { activeLine, clock, unique, type Song, type Item, type List } from "./domain"
   import Cover from "./Cover.svelte"
   import Queue from "./Queue.svelte"
@@ -58,7 +59,6 @@
     | "Playlist"
     | "Mix"
     | "Downloads"
-    | "Cache"
     | "Artist"
     | "Artists"
   type Panel = "Player" | "Queue" | "Lyrics"
@@ -116,7 +116,7 @@
       (a.name + " " + (generated(a) ? "NaviBeat" : "")).toLowerCase().includes(matches),
     ),
   )
-  const stored = $derived(storage(p.catalog, p.status))
+  const savedTracks = $derived(downloads(p.catalog, p.status))
   const artists = $derived(artistCatalog(p.catalog, albums, p.home.artists || []))
   const foundArtists = $derived(
     unique([
@@ -128,10 +128,8 @@
     page === "Favorites"
       ? p.home.favorites
       : page === "Downloads"
-        ? stored.downloads
-        : page === "Cache"
-          ? stored.cache
-          : selected?.tracks || [],
+        ? savedTracks
+        : selected?.tracks || [],
   )
   const source = $derived(
     isDetail() && selected ? { id: selected.id, kind: selected.kind } : undefined,
@@ -395,7 +393,7 @@
     pinning = true
     cancel = false
     for (const s of visible) {
-      if (cancel || (!p.online && page !== "Cache")) break
+      if (cancel || !p.online) break
       if (p.status[s.id] !== "downloaded") await p.pin(s)
     }
     pinning = false
@@ -489,9 +487,7 @@
     <RefreshCw class="spin" />
   {:else if p.status[s.id] === "downloaded"}
     <CircleArrowDown />
-  {:else if p.status[s.id]}
-    <Clock3 />
-  {:else if !p.online}
+  {:else if !p.online && !p.status[s.id]}
     <WifiOff />
   {:else}
     <Ellipsis />
@@ -542,7 +538,7 @@
     </div>
     <button
       class="status"
-      aria-label={"Options for " + s.title + ", " + (p.status[s.id] || "")}
+      aria-label={"Options for " + s.title + ", " + availability(p.status[s.id], p.online)}
       onclick={() => menu(s)}
     >
       {@render state(s)}
@@ -618,12 +614,9 @@
     {/each}
   </div>
 {/snippet}
-{#snippet storageLinks()}
+{#snippet downloadsLink()}
   <button class="setting" onclick={() => go("Downloads")}>
-    <Download />Downloads<span class="space"></span>{stored.downloads.length}<ChevronRight />
-  </button>
-  <button class="setting" onclick={() => go("Cache")}>
-    <Clock3 />Playback cache<span class="space"></span>{stored.cache.length}<ChevronRight />
+    <Download />Downloads<span class="space"></span>{savedTracks.length}<ChevronRight />
   </button>
 {/snippet}
 {#snippet heading(label: string, to: Page)}
@@ -715,11 +708,11 @@
           <Search />Search
         </button>{@render navigation()}<button onclick={() => go("Downloads")}>
           <Download />Downloads
-        </button><button onclick={() => go("Cache")}><Clock3 />Playback cache</button><button
-          onclick={() => go("Artists")}
+        </button><button onclick={() => go("Artists")}><Disc3 />Artists</button><button
+          onclick={() => go("Settings")}
         >
-          <Disc3 />Artists
-        </button><button onclick={() => go("Settings")}><Settings2 />Settings</button>
+          <Settings2 />Settings
+        </button>
       </aside>
     {/if}
     <div class="browse">
@@ -839,7 +832,7 @@
             {/if}
             {#if (filter === "All" || filter === "Songs") && found.length}
               <h3>Songs</h3>
-              {#each found.slice(0, 150) as s, i}{@render track(s, found, "Search", i)}{/each}
+              {#each found.slice(0, 150) as s}{@render track(s, [s], "Search", 0)}{/each}
             {/if}
             {#if
               !searching &&
@@ -866,7 +859,7 @@
           <button class="setting" onclick={() => go("Artists")}>
             <Disc3 />Artists<span class="space"></span>{artists.length}<ChevronRight />
           </button>
-          {@render storageLinks()}
+          {@render downloadsLink()}
           <h2>Albums</h2>
           {@render shelf(albums, "Album")}
           <h2>Playlists</h2>
@@ -888,16 +881,7 @@
             <Palette />Appearance<span class="space"></span><ChevronRight />
           </button>
           <h3>Data & storage</h3>
-          {@render storageLinks()}
-          <label class="setting">
-            Cache limit<span class="space"></span
-            ><select
-              bind:value={p.settings.limit}
-              onchange={(e) => files("limit", [], Number(e.currentTarget.value))}
-            >
-              {#each [128, 512, 1024, 2048, 4096] as n}<option value={n}>{n} MB</option>{/each}
-            </select>
-          </label>
+          {@render downloadsLink()}
           {#if p.session?.android}
             <label class="setting">
               Cellular prefetch<span class="space"></span
@@ -910,16 +894,6 @@
             </label>
             <p>Fetching the next tracks uses mobile data.</p>
           {/if}
-          <button
-            class="setting"
-            onclick={async () => {
-              await files("clear")
-              await p.check()
-              p.tell("Temporary cache cleared")
-            }}
-          >
-            <Trash2 />Clear temporary cache
-          </button>
           <button class="setting" onclick={() => p.logout().catch((e) => p.tell(e))}>
             Sign out
           </button>
@@ -950,8 +924,6 @@
         {:else}
           {#if page === "Downloads"}
             <p>Kept on this device until you remove them.</p>
-          {:else if page === "Cache"}
-            <p>Temporary copies from playback and prefetch. Download a track to keep it.</p>
           {/if}
           {#if isDetail() && selected}
             {const item = $derived(selected)}
@@ -1004,7 +976,7 @@
               >
                 <Shuffle />Shuffle
               </button>
-              {#if page !== "Downloads" && (p.online || page === "Cache")}
+              {#if page !== "Downloads" && p.online}
                 <button
                   class="icon"
                   aria-label={pinning ? "Cancel after this track" : "Download all"}
@@ -1030,11 +1002,9 @@
                 ? "Loading tracks…"
                 : page === "Downloads"
                   ? "No downloads yet."
-                  : page === "Cache"
-                    ? "No temporary tracks yet."
-                    : page === "Artist"
-                      ? "No popular tracks available."
-                      : "No tracks here yet."}
+                  : page === "Artist"
+                    ? "No popular tracks available."
+                    : "No tracks here yet."}
             </p>
           {/if}
         {/if}

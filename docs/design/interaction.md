@@ -6,7 +6,7 @@ The selected direction uses a charcoal background, compact type, large covers an
 
 - **Album** shows the cover, artist, year, track count and total minutes. Number tracks in album order and omit repeated covers and artist names for a single-artist record.
 - **Playlist** keeps each track’s artwork and artist. Preserve server titles and show NaviBeat attribution for identified generated mixes. Both detail pages offer Play and Shuffle and show a playable count offline.
-- **Search** opens with recent queries and recently added music. Match song, artist, album and playlist names locally. Group results by type and let listeners narrow them with All, Songs, Albums or Playlists. Back from a result restores the query and filter.
+- **Search** opens with recent queries and recently added music. Match song, artist, album and playlist names locally. Group results by type and let listeners narrow them with All, Songs, Albums or Playlists. Selecting a song starts that track alone and lets autoplay continue from it. Back from a result restores the query and filter.
 
 ## Playback in one place
 
@@ -16,7 +16,7 @@ Tap the mini-player title or swipe up to expand. Play resumes the saved occurren
 - **Queue** dims played rows above the highlighted current occurrence. Upcoming rows use full contrast. Align durations in a fixed column with tabular digits across previous, current and upcoming rows. Truncate long titles before hiding time or availability. Keep group names available to screen readers only. Keep unavailable songs in order and allow moving or removing them. Drag the handle to reorder upcoming tracks, including unavailable ones. With keyboard focus on the handle, use Up or Down. An interior row swipe adds a song next with Undo. Offer the same action and Add to queue in its menu.
 - **Lyrics** replaces the cover while retaining transport. Use larger bold white text and a vertical accent bar on the current line, allow tap to seek, and follow the playback clock after scrubbing. Manual scrolling suspends following until the listener taps Return to current line. Plain lyrics scroll without seeking. Keep locally saved lyrics readable offline. Show a short unavailable state for missing text.
 
-When coverage drops, keep the current screen, position and selections. Place a small icon after the track details. A circled down arrow marks a download, a clock marks a cached track, and a disconnected Wi-Fi icon marks an unavailable stream. Leave online streams unmarked. Keep the artist line clear and provide accessible icon names. Disable only playback for unavailable rows. See [offline behavior](../plan/offline.md).
+When coverage drops, keep the current screen, position and selections. Place a small icon after the track details. A circled down arrow marks a download, and a disconnected Wi-Fi icon marks an unavailable stream. Leave online streams unmarked. Keep the artist line clear and provide accessible icon names. Disable only playback for unavailable rows. See [offline behavior](../plan/offline.md).
 
 Desktop keeps seek, volume and mute controls in the bottom player, with a second row in narrow windows. Artist credits open the artist’s popular tracks and albums. Album pages show available release details and notes.
 

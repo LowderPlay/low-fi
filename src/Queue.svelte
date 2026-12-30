@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { GripHorizontal, Play, Pause, WifiOff, CircleArrowDown, Clock3 } from "@lucide/svelte"
+  import { GripHorizontal, Play, Pause, WifiOff, CircleArrowDown } from "@lucide/svelte"
   import type { Player } from "./player.svelte"
   import { clock, type Entry, type Song } from "./domain"
+  import { availability } from "./library"
   import Artists from "./Artists.svelte"
   import Cover from "./Cover.svelte"
   import { tick } from "svelte"
@@ -103,15 +104,11 @@
     <button
       class="status"
       onclick={() => menu(s, i >= 0 ? e.key : undefined)}
-      aria-label={
-        "Track options, " + (p.status[s.id] || (p.online ? "online" : "needs connection"))
-      }
+      aria-label={"Track options, " + availability(p.status[s.id], p.online)}
     >
       {#if p.status[s.id] === "downloaded"}
         <CircleArrowDown />
-      {:else if p.status[s.id]}
-        <Clock3 />
-      {:else if !p.online}
+      {:else if !p.online && !p.status[s.id]}
         <WifiOff />
       {:else}
         ···

@@ -1,13 +1,13 @@
 import { unique, type Item, type Song, type Status, type List, type Credit } from "./domain"
 
-export function storage(tracks: Song[], state: Status) {
-  const downloads: Song[] = [],
-    cache: Song[] = []
-  for (const s of unique(tracks)) {
-    if (state[s.id] === "downloaded") downloads.push(s)
-    else if (state[s.id] === "cached") cache.push(s)
-  }
-  return { downloads, cache }
+export function downloads(tracks: Song[], state: Status) {
+  return unique(tracks).filter((track) => state[track.id] === "downloaded")
+}
+
+export function availability(status: Status[string] | undefined, online: boolean) {
+  if (status === "downloaded") return "downloaded"
+  if (online) return "online"
+  return status ? "available offline" : "needs connection"
 }
 
 type Credited = Pick<Song, "artist" | "artistId" | "artists">
