@@ -1,5 +1,8 @@
 export type Credit = { id: string; name: string }
+type AlbumDate = { year?: number; month?: number; day?: number }
 export type Item = {
+  releaseDate?: AlbumDate
+  originalReleaseDate?: AlbumDate
   artistId?: string
   artists?: Credit[]
   albumCount?: number

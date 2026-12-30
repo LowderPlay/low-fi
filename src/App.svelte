@@ -30,6 +30,7 @@
     X,
     Disc3,
   } from "@lucide/svelte"
+  import ArtistBio from "./ArtistBio.svelte"
   import Artists from "./Artists.svelte"
   import DesktopControls from "./DesktopControls.svelte"
   import {
@@ -38,6 +39,8 @@
     artistCatalog,
     localArtist,
     albumInfo,
+    newestFirst,
+    albumYear,
     generated,
     personalMixes,
   } from "./library"
@@ -546,7 +549,7 @@
     </button>
   </div>
 {/snippet}
-{#snippet collection(c: Item, kind: "Album" | "Playlist" | "Artist")}
+{#snippet collection(c: Item, kind: "Playlist" | "Artist")}
   <div class="track">
     <div class={["rowmain", { portrait: kind === "Artist" }]}>
       <Cover {p} id={c.coverArt} /><span class="meta">
@@ -576,6 +579,37 @@
         <Play fill="currentColor" />
       </button>
     {/if}
+  </div>
+{/snippet}
+{#snippet albumGrid(items: Item[])}
+  <div class="album-grid">
+    {#each items as item (item.id)}
+      <div class="tile">
+        <a
+          href={"#Album/" + encodeURIComponent(item.id)}
+          onclick={(e) => {
+            e.preventDefault()
+            void detail(item, "Album")
+          }}
+        >
+          <Cover {p} id={item.coverArt} large />
+          <strong title={item.name}>{item.name}</strong>
+        </a>
+        <small>
+          {#if albumYear(item)}{albumYear(item)}{/if}
+          {#if page !== "Artist" && (item.artist || item.artists?.length)}
+            {#if albumYear(item)}{" · "}{/if}<Artists {item} open={artist} />
+          {/if}
+        </small>
+        <button
+          class="play-album"
+          aria-label={"Play " + item.name}
+          onclick={() => detail(item, "Album", true)}
+        >
+          <Play fill="currentColor" />
+        </button>
+      </div>
+    {/each}
   </div>
 {/snippet}
 {#snippet shelf(items: Item[], kind: "Album" | "Playlist", includeMix = false)}
@@ -807,9 +841,9 @@
                 <button class="setting" onclick={() => (query = term)}><Clock3 />{term}</button>
               {/each}
             {/if}
-            {#if albums.length}
+            {#if p.home.albums.length}
               <h3>Recently added</h3>
-              {#each albums.slice(0, 6) as a}{@render collection(a, "Album")}{/each}
+              {@render albumGrid(p.home.albums.slice(0, 6))}
             {/if}
           {:else}
             {#if searching}<small>Searching server…</small>{/if}
@@ -821,9 +855,9 @@
             {/if}
             {#if (filter === "All" || filter === "Albums") && foundAlbums.length}
               <h3>Albums</h3>
-              {#each foundAlbums.slice(0, filter === "All" ? 3 : 100) as a}
-                {@render collection(a, "Album")}
-              {/each}
+              {@render albumGrid(
+                newestFirst(foundAlbums).slice(0, filter === "All" ? (wide ? 3 : 2) : 100),
+              )}
             {/if}
             {#if (filter === "All" || filter === "Playlists") && foundLists.length}
               <h3>Playlists</h3>
@@ -862,7 +896,7 @@
           </button>
           {@render downloadsLink()}
           <h2>Albums</h2>
-          {@render shelf(albums, "Album")}
+          {@render albumGrid(newestFirst(albums))}
           <h2>Playlists</h2>
           {#each playlists as item}
             {@render collection(item, "Playlist")}
@@ -1003,10 +1037,12 @@
                 {/if}
               {/if}
             </div>
-            {#if item.biography || item.notes}
+            {#if page === "Artist" && item.biography}
+              {#key item.id}<ArtistBio text={item.biography} />{/key}
+            {:else if item.notes}
               <details class="notes">
-                <summary>{page === "Artist" ? "About the artist" : "Album notes"}</summary>
-                <p>{item.biography || item.notes}</p>
+                <summary>Album notes</summary>
+                <p>{item.notes}</p>
               </details>
             {/if}
           {/if}
@@ -1060,7 +1096,7 @@
         {/if}
         {#if page === "Artist" && selected?.album?.length}
           <h2>Albums</h2>
-          {#each selected.album as a}{@render collection(a, "Album")}{/each}
+          {@render albumGrid(newestFirst(selected.album))}
         {/if}
       </main>
     </div>

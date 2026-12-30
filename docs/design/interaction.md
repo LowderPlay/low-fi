@@ -18,7 +18,7 @@ Tap the mini-player title or swipe up to expand. Play resumes the saved occurren
 
 When coverage drops, keep the current screen, position and selections. Place a small icon after the track details. A circled down arrow marks a download, and a disconnected Wi-Fi icon marks an unavailable stream. Leave online streams unmarked. Keep the artist line clear and provide accessible icon names. Disable only playback for unavailable rows. See [offline behavior](../plan/offline.md).
 
-Desktop keeps seek, volume and mute controls in the bottom player, with a second row in narrow windows. Artist credits open the artist’s popular tracks and albums. Album pages show available release details and notes.
+Desktop keeps seek, volume and mute controls in the bottom player, with a second row in narrow windows. Artist credits open the artist’s profile. Show the first four lines of the bio and offer Show more and Show less only when needed. Library, artist and album search grids show large covers with direct play controls. Order albums by descending release date, with undated albums last. Keep recency shelves in server order. Album pages show available release details and notes.
 
 ## Appearance
 

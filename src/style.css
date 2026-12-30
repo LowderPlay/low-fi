@@ -928,3 +928,32 @@ aside {
     padding-bottom: 46px;
   }
 }
+
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(46%, 164px), 1fr));
+  gap: 20px 14px;
+}
+.album-grid .tile {
+  position: relative;
+  min-width: 0;
+}
+.album-grid .play-album {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin-top: calc(100% - 48px);
+  width: 44px;
+  height: 44px;
+  color: white;
+  background: radial-gradient(circle closest-side, #111b 74%, transparent 78%);
+}
+.play-album svg {
+  width: 16px;
+  height: 16px;
+}
+.play-album:hover {
+  color: var(--accent);
+}

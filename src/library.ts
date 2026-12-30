@@ -38,6 +38,7 @@ export function localArtist(item: Item, tracks: Song[], albums: Item[]): List {
             {
               id: s.albumId,
               name: s.album,
+              year: s.year,
               artist: s.artist,
               artistId: s.artistId,
               coverArt: s.coverArt,
@@ -75,4 +76,24 @@ export function generated(item: Item) {
 export function personalMixes(playlists: Item[], username: string) {
   const user = username.trim()
   return playlists.filter((item) => user && item.owner === user && generated(item))
+}
+
+function release(album: Item) {
+  if (album.releaseDate?.year) return album.releaseDate
+  if (album.year) return { year: album.year }
+  return album.originalReleaseDate
+}
+
+export function albumYear(album: Item) {
+  return release(album)?.year || undefined
+}
+
+function dateKey(album: Item) {
+  const date = release(album)
+  if (!date?.year) return 0
+  return date.year * 10000 + (date.month || 0) * 100 + (date.day || 0)
+}
+
+export function newestFirst(albums: Item[]) {
+  return [...albums].sort((a, b) => dateKey(b) - dateKey(a))
 }

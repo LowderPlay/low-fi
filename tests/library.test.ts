@@ -6,6 +6,7 @@ import {
   artistCatalog,
   localArtist,
   albumInfo,
+  newestFirst,
   credits,
   personalMixes,
 } from "../src/library"
@@ -78,4 +79,20 @@ test("Made for you requires the signed-in owner even with admin visibility", () 
   assert.deepEqual(personalMixes(visible, " admin "), [mix])
   assert.deepEqual(personalMixes(visible, ""), [])
   assert.equal(visible.length, 5)
+})
+
+test("album grids order releases by date, keep ties stable and put unknown dates last", () => {
+  const albums = [
+    { id: "a", name: "Unknown" },
+    { id: "b", name: "Older", originalReleaseDate: { year: 2009 } },
+    { id: "c", name: "First", releaseDate: { year: 2025, month: 7, day: 1 } },
+    { id: "d", name: "Later", releaseDate: { year: 2025, month: 7, day: 3 } },
+    { id: "e", name: "New", year: 2026 },
+    { id: "f", name: "New too", year: 2026 },
+  ]
+  assert.deepEqual(
+    newestFirst(albums).map((a) => a.id),
+    ["e", "f", "d", "c", "b", "a"],
+  )
+  assert.equal(albums[0].id, "a")
 })
