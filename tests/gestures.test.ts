@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { direction } from "../src/gestures"
+import { direction } from "../src/shared/lib/gestures"
 
 test("direction ignores tap jitter and ambiguous diagonal motion", () => {
   assert.equal(direction(6, -2), undefined)

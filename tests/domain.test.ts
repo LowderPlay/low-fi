@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { activeLine, advance, move, playable, upcoming, clock, empty, entry } from "../src/domain"
+import { activeLine, clock, instantMix } from "../src/entities/music"
+import { advance, move, playable, upcoming, empty, entry } from "../src/features/queue"
 const [first, missing, copy, last] = ["a", "b", "a", "c"].map((id) => entry({ id, title: id }))
 test("offline advance preserves skipped songs and duplicate occurrences", () => {
   const q = { ...empty(), now: first, next: [missing, copy, last] }
@@ -35,13 +36,13 @@ test("lyrics respect signed offsets and gaps when seeking", () => {
   assert.equal(clock(232), "3:52")
 })
 
-import { legible } from "../src/theme"
+import { legible } from "../src/shared/lib/theme"
 test("manual colors and sampled RGB both produce a usable accent", () => {
   assert.equal(legible("#ff9367"), legible("ff9367"))
   assert.doesNotMatch(legible("#ff9367"), /NaN/)
 })
 
-import { continuation, enqueue, type Queue } from "../src/domain"
+import { continuation, enqueue, type Queue } from "../src/features/queue"
 
 test("autoplay preserves explicit duplicates, source and ordering until a suggestion begins", () => {
   const q: Queue = {
@@ -95,7 +96,7 @@ test("autoplay favors fresh songs and does not refill from removed or failed tra
   )
 })
 
-import { followNative } from "../src/domain"
+import { followNative } from "../src/features/queue"
 test("background advance keeps unsent tracks and consumes submitted occurrences once", () => {
   const q = { ...empty(), now: first, next: [missing, copy, last] }
   const after = followNative(q, [copy.key, last.key], last.key)
@@ -104,7 +105,7 @@ test("background advance keeps unsent tracks and consumes submitted occurrences 
   assert.equal(after.now, last)
 })
 
-import { selectEntry, removeEntry } from "../src/domain"
+import { selectEntry, removeEntry } from "../src/features/queue"
 
 test("queue selection moves forward and backward without rearranging duplicate tracks", () => {
   const q = { ...empty(), now: first, next: [missing, copy, last] }
@@ -131,8 +132,6 @@ test("undo restores the selected occurrence around the live cursor and keeps lat
   assert.deepEqual(previous.restore(previous.queue), restored)
   assert.equal(change.restore(empty()).now, undefined)
 })
-
-import { instantMix } from "../src/domain"
 
 test("instant mixes are playable immediately and never repeat the seed in the recommendations", () => {
   assert.deepEqual(instantMix(first.song).tracks, [first.song])

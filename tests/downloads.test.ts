@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { newPlan, pendingDownloads, downloadPolicy } from "../src/downloads"
+import { newPlan, pendingDownloads, downloadPolicy } from "../src/features/downloads"
 
 const [a, b, c, d] = ["a", "b", "c", "d"].map((id) => ({ id, title: id }))
 

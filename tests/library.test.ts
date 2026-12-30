@@ -9,7 +9,7 @@ import {
   newestFirst,
   credits,
   personalMixes,
-} from "../src/library"
+} from "../src/entities/music"
 const track = {
   id: "one",
   title: "Small Hours",

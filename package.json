@@ -9,9 +9,9 @@
     "tauri": "tauri",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "tsx --test tests/*.test.ts",
-    "lint": "oxlint src tests && pnpm check && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
-    "format": "oxfmt --write src tests && cargo fmt --manifest-path src-tauri/Cargo.toml",
-    "format:check": "oxfmt --check src tests && cargo fmt --manifest-path src-tauri/Cargo.toml --check"
+    "lint": "oxlint src tests scripts && node scripts/check-layers.mjs && pnpm check && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+    "format": "oxfmt --write src tests scripts && cargo fmt --manifest-path src-tauri/Cargo.toml",
+    "format:check": "oxfmt --check src tests scripts && cargo fmt --manifest-path src-tauri/Cargo.toml --check"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^6.0.0",

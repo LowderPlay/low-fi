@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { albumCatalog, preferences, sorted } from "../src/browse"
+import { albumCatalog, preferences, sorted } from "../src/features/browse"
 
 test("saved library views are independent and reject sorts from other pages", () => {
   const views = preferences()

@@ -44,3 +44,13 @@ Started an instant mix on the API 37 emulator and verified the selected song pla
 One launch immediately after replacing the running APK exited with a native destroyed-mutex error. Relaunch and three subsequent cold starts succeeded. The cause remains unconfirmed.
 
 On Android API 37, opened Albums from the Library preview arrow, chose Oldest first and three columns, force-stopped the app and verified both settings after restart. Checked the Favorites grid, downloaded all four fixture favorites, disconnected the fixture and started playback from the two-column Downloads grid. On Linux, changed playlist sorting with the keyboard and verified the three-column playlist grid persisted across a switch to the two-column Artists page. Verified the debug APK signature, RPM digests and artifact checksums.
+
+## Subsonic error handling
+
+The frozen offline pnpm install, formatting checks, lint, Vite build, 26 TypeScript tests and 14 Rust tests passed. A loopback server returned malformed JSON and then went offline. The Rust test verified retained causes and sanitized IPC errors. TypeScript tests verified cached refresh suppression, visible request failures and a safe fallback for unexpected errors. This pass did not exercise a live WebView or physical device.
+
+## Frontend layers and Rust module split
+
+Formatting, lint, the Vite production build, 26 TypeScript tests and 14 Rust tests passed. Ten isolated TypeScript and Svelte import cases checked that lint permits local and lower-layer public imports and rejects upward, sibling and private imports.
+
+Offscreen WebKitGTK at 360 and 1180 pixels exercised sign-in, track selection, opening track options and the queue, and Ctrl+K search. The narrow check also collapsed the player. Tauri IPC and audio playback were simulated. This pass did not exercise Android or a live server.

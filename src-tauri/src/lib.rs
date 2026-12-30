@@ -3,7 +3,7 @@ mod mobile;
 mod server;
 use media::Media;
 use serde_json::{json, Value};
-use server::Server;
+use server::{Server, ServerError};
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
@@ -69,10 +69,11 @@ async fn connect(
     let server = pass
         .as_ref()
         .map(|p| Server::new(&base, &user, p))
-        .transpose()?;
+        .transpose()
+        .map_err(|error| error.to_string())?;
     if manual {
         if let Some(s) = &server {
-            s.ping().await?;
+            s.ping().await.map_err(|error| error.to_string())?;
         }
     }
     let root = app
@@ -101,13 +102,29 @@ async fn disconnect(
     *state.lock().unwrap() = None;
     Ok(())
 }
+#[derive(serde::Serialize)]
+#[serde(tag = "kind", content = "message", rename_all = "camelCase")]
+enum ApiError {
+    Connection(String),
+    Request(String),
+}
+
+impl From<ServerError> for ApiError {
+    fn from(error: ServerError) -> Self {
+        match error {
+            ServerError::Connection(_) => Self::Connection(error.to_string()),
+            _ => Self::Request(error.to_string()),
+        }
+    }
+}
+
 #[tauri::command]
-async fn api(state: State<'_, Active>, method: String, params: Value) -> Result<Value, String> {
-    active(&state)?
+async fn api(state: State<'_, Active>, method: String, params: Value) -> Result<Value, ApiError> {
+    let server = active(&state)
+        .map_err(ApiError::Request)?
         .server
-        .ok_or("Sign in to refresh your library.")?
-        .api(&method, params)
-        .await
+        .ok_or_else(|| ApiError::Request("Sign in to refresh your library.".into()))?;
+    Ok(server.api(&method, params).await?)
 }
 #[tauri::command]
 async fn files(
@@ -170,4 +187,41 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("Unable to start Low-fi")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::error::Error;
+
+    #[tokio::test]
+    async fn library_failures_keep_causes_private_across_ipc() {
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", tcp.local_addr().unwrap());
+        let server = Server::new(&base, "listener", "secret").unwrap();
+        let router = axum::Router::new().fallback(|| async { "private server details" });
+        let task = tokio::spawn(async move { axum::serve(tcp, router).await.unwrap() });
+
+        let invalid = server.ping().await.unwrap_err();
+        assert!(invalid.source().is_some());
+        let response = json!(ApiError::from(invalid));
+        assert_eq!(response["kind"], "request");
+        assert!(!response.to_string().contains("private"));
+
+        task.abort();
+        let _ = task.await;
+        let offline = Server::new(&base, "listener", "secret")
+            .unwrap()
+            .api("home", json!({}))
+            .await
+            .unwrap_err();
+        assert!(offline.source().is_some());
+        assert!(!format!("{offline:?}").contains("listener"));
+        assert_eq!(
+            json!(ApiError::from(offline)),
+            json!({
+                "kind": "connection", "message": "Cannot reach the music server. Check your connection."
+            })
+        );
+    }
 }

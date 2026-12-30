@@ -31,4 +31,4 @@ pnpm test
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-Use `pnpm format` to apply Oxfmt and rustfmt. The lint script runs Oxlint, svelte-check and Clippy. See the [local fixture](../../tests/README.md) for end-to-end testing.
+Use `pnpm format` to apply Oxfmt and rustfmt. The lint script runs Oxlint, the [frontend layer check](../architecture/frontend.md), svelte-check and Clippy. See the [local fixture](../../tests/README.md) for end-to-end testing.
