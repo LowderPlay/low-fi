@@ -19,15 +19,27 @@
     Download,
     RefreshCw,
     Palette,
+    Wifi,
+    UserRound,
+    LogOut,
     ListPlus,
     Disc3,
   } from "@lucide/svelte"
   import { gesture, reveal, reduced } from "../../../shared/lib/gestures"
   import BrowseControls from "./BrowseControls.svelte"
-  import { preferences, sorted, albumCatalog, type Layout } from "../../../features/browse"
-  import DownloadSettings from "./DownloadSettings.svelte"
-  import PlaybackSettings from "./PlaybackSettings.svelte"
-  import Appearance from "./Appearance.svelte"
+  import {
+    extendShuffle,
+    preferences,
+    sorted,
+    albumCatalog,
+    type Layout,
+  } from "../../../features/browse"
+  import DownloadSettings from "./settings/DownloadSettings.svelte"
+  import Streaming from "./settings/Streaming.svelte"
+  import HomeRows from "./HomeRows.svelte"
+  import HomeSettings from "./settings/HomeSettings.svelte"
+  import PlaybackSettings from "./settings/PlaybackSettings.svelte"
+  import Appearance from "./settings/Appearance.svelte"
   import SignIn from "./SignIn.svelte"
   import Description from "./Description.svelte"
   import {
@@ -58,20 +70,26 @@
   import { api } from "../../../shared/api"
   import { legible, accent } from "../../../shared/lib/theme"
   const p = new Player()
+  const settings = [
+    ["Home screen", House, "Current track mix and rows per page"],
+    ["Appearance", Palette, "Accent color and cover art"],
+    ["Playback", Play, "Recommendations and server sharing"],
+    ["Streaming", Wifi, "Audio quality and cache"],
+    ["Download settings", Download, "Automatic downloads and quality"],
+    ["Account", UserRound, "Server, library refresh and sign out"],
+  ] as const
   type Page =
+    | (typeof settings)[number][0]
     | "Home"
     | "Search"
     | "Library"
     | "Favorites"
     | "Settings"
-    | "Appearance"
-    | "Playback cache"
     | "Album"
     | "Playlist"
     | "Mix"
     | "Downloads"
     | "Download queue"
-    | "Download settings"
     | "Artist"
     | "Artists"
     | "Albums"
@@ -81,6 +99,7 @@
   let page = $state<Page>("Home"),
     expanded = $state(false),
     width = $state(0)
+  const inSettings = $derived(page === "Settings" || settings.some(([name]) => name === page))
   let login = $state(true),
     restoring = $state(false),
     connecting = $state(false),
@@ -98,7 +117,6 @@
     searching = $state(false)
   let recent = $state<string[]>([]),
     recommend = $state.raw<List>(),
-    seed = $state(""),
     tone = $state("")
   let searchInput = $state<HTMLInputElement>(null!),
     main = $state<HTMLElement>(null!)
@@ -114,8 +132,40 @@
   const categories = ["Playlists", "Albums", "Artists"] as const
   const categoryIcons = { Playlists: ListMusic, Albums: Disc3, Artists: MicVocal }
   const kinds = { Playlists: "Playlist", Albums: "Album", Artists: "Artist" } as const
-  const limits = $state({ Playlists: 60, Albums: 60, Artists: 60 })
-  const browsingAlbums = $derived(page === "Library" || page === "Albums")
+  const batch = 60
+  const limits = $state({
+    Playlists: batch,
+    Albums: batch,
+    Artists: batch,
+    Favorites: batch,
+    Downloads: batch,
+  })
+  let searchLimit = $derived.by(() => {
+    void matches
+    void filter
+    return batch
+  })
+  function nearEnd(load: () => void) {
+    return (node: HTMLElement) => {
+      if (typeof IntersectionObserver === "undefined") return
+      const observer = new IntersectionObserver(
+        ([entry]) => {
+          if (entry.isIntersecting && node.isConnected) {
+            observer.disconnect()
+            load()
+          }
+        },
+        { root: main, rootMargin: "0px 0px 300px" },
+      )
+      observer.observe(node)
+      return () => observer.disconnect()
+    }
+  }
+  const artistDates = $derived(
+    page === "Artists" &&
+      (prefs.Artists.sort === "Recently added" || prefs.Artists.sort === "First added"),
+  )
+  const browsingAlbums = $derived(page === "Library" || page === "Albums" || artistDates)
   const snapshot = $derived(p.home.albums)
   let loadedFor: Item[] | undefined
   let loadingAlbums = $state(false)
@@ -312,32 +362,59 @@
       else if (page === kind && selected?.id === item.id) selected = list
     } else p.tell("Open this collection when connected to save its track list.")
   }
-  async function discover() {
-    if (!p.online) return
-    const s = p.song || p.home.favorites[0] || p.home.songs[0]
-    if (!s || seed === s.id) return
-    seed = s.id
+  let pendingShuffle: Song[] | undefined
+  async function moreShuffle() {
+    const songs = p.home.songs
+    if (!p.online || pendingShuffle === songs) return
+    pendingShuffle = songs
     try {
-      const r = await api<{ songs: Song[] }>("mix", { id: s.id, artistId: s.artistId })
-      if (r.songs.length && seed === s.id) {
-        recommend = {
-          id: s.id,
-          name: "Based on " + s.title,
-          artist: s.artist,
-          coverArt: r.songs[0].coverArt || s.coverArt,
-          kind: "Mix",
-          tracks: r.songs,
-        }
-        p.lists = { ...p.lists, ["Mix:" + s.id]: recommend }
-        p.remember(r.songs)
+      const extended = await extendShuffle(songs, async () => {
+        const batch = await api<{ randomSongs?: { song?: Song[] } }>("getRandomSongs")
+        return batch.randomSongs?.song || []
+      })
+      if (songs === p.home.songs && extended !== songs) {
+        p.home = { ...p.home, songs: extended }
+        p.remember(extended.slice(songs.length))
+        void p.check()
       }
     } catch {
-      // Optional similarity is unavailable on some servers.
+      console.warn("Could not load more shuffle tracks")
+    } finally {
+      if (pendingShuffle === songs) pendingShuffle = undefined
     }
   }
+
+  const seed = $derived(p.song || p.home.favorites[0] || p.home.songs[0])
   $effect(() => {
-    if (!login && p.online && (p.home.songs.length || p.home.favorites.length || p.song))
-      void discover()
+    if (login || !p.settings.basedOn || !seed) {
+      recommend = undefined
+      return
+    }
+    const song = seed
+    if (recommend?.id !== song.id) recommend = undefined
+    if (!p.online || recommend) return
+    let stale = false
+    void api<{ songs: Song[] }>("mix", { id: song.id, artistId: song.artistId })
+      .then(({ songs }) => {
+        if (stale || !songs.length) return
+        recommend = {
+          id: song.id,
+          name: "Based on " + song.title,
+          artist: song.artist,
+          artistId: song.artistId,
+          coverArt: songs[0].coverArt || song.coverArt,
+          kind: "Mix",
+          tracks: songs,
+        }
+        p.lists = { ...p.lists, ["Mix:" + song.id]: recommend }
+        p.remember(songs)
+      })
+      .catch(() => {
+        if (!stale) console.warn("Home mix unavailable")
+      })
+    return () => {
+      stale = true
+    }
   })
   $effect(() => {
     const q = query.trim()
@@ -366,7 +443,7 @@
     }
   })
   $effect(() => {
-    const id = now?.coverArt
+    const id = now?.coverArt || (now && p.portrait(now))
     const fallback = legible(p.settings.accent)
     tone = fallback
     let stale = false
@@ -542,9 +619,12 @@
     <div
       class="rowmain"
       role="group"
-      {@attach gesture({ right: () => p.add(s, true), hold: () => menu(s) })}
+      {@attach gesture({
+        right: page === "Home" ? undefined : () => p.add(s, true),
+        hold: () => menu(s),
+      })}
     >
-      {#if album}<span class="number">{i + 1}</span>{:else}<Cover {p} id={s.coverArt} />{/if}
+      {#if album}<span class="number">{i + 1}</span>{:else}<Cover {p} item={s} />{/if}
       <span class="meta">
         <button
           class="hit"
@@ -578,7 +658,7 @@
 {#snippet collection(c: Item, kind: "Playlist" | "Artist" | "Album")}
   <div class="track">
     <div class={["rowmain", { portrait: kind === "Artist" }]}>
-      <Cover {p} id={c.coverArt} /><span class="meta">
+      <Cover {p} item={c} /><span class="meta">
         <a
           class="hit"
           href={"#" + kind + "/" + encodeURIComponent(c.id)}
@@ -636,7 +716,7 @@
             void detail(item, kind)
           }}
         >
-          <Cover {p} id={item.coverArt} large />
+          <Cover {p} {item} large />
           <strong title={item.name}>{item.name}</strong>
         </a>
         <small>
@@ -668,7 +748,7 @@
       {const mix = $derived(recommend)}
       <div class="tile">
         <button onclick={() => go("Mix", mix)}>
-          <Cover {p} id={mix.coverArt} /><strong>{mix.name}</strong>
+          <Cover {p} item={mix} /><strong>{mix.name}</strong>
         </button>
         <small>
           {#each mix.tracks.slice(0, 3) as t, i}
@@ -689,7 +769,7 @@
             void detail(item, kind)
           }}
         >
-          <Cover {p} id={item.coverArt} /><strong>{item.name}</strong>
+          <Cover {p} {item} /><strong>{item.name}</strong>
         </a>
         <small>
           {#if item.artist}
@@ -718,6 +798,15 @@
   <button class="setting" onclick={() => go("Downloads")}>
     <Download />Downloads<span class="space"></span>{savedTracks.length}<ChevronRight />
   </button>
+{/snippet}
+{#snippet more(total: number, limit: number, load: () => void)}
+  {#if total > limit}
+    {#key limit}
+      <button class="setting link" onclick={load} {@attach nearEnd(load)}>
+        Show more ({total - limit} remaining)
+      </button>
+    {/key}
+  {/if}
 {/snippet}
 {#snippet heading(label: string, to: Page)}
   <button class="heading" onclick={() => go(to)}>
@@ -771,7 +860,9 @@
         {/each}
         <button class={{ active: page === "Downloads" }} onclick={() => go("Downloads")}>
           <Download />Downloads
-        </button><button onclick={() => go("Settings")}><Settings2 />Settings</button>
+        </button><button class={{ active: inSettings }} onclick={() => go("Settings")}>
+          <Settings2 />Settings
+        </button>
       </aside>
     {/if}
     <div class="browse">
@@ -786,10 +877,10 @@
         {#if !p.online}
           <span class="offline"><WifiOff />Offline</span>
         {/if}
-        {#if page !== "Search"}
+        {#if page !== "Search" && !inSettings}
           <button class="icon" aria-label="Search" onclick={() => go("Search")}><Search /></button>
         {/if}
-        {#if !wide && page !== "Settings"}
+        {#if !wide && !inSettings}
           <button class="icon" aria-label="Settings" onclick={() => go("Settings")}>
             <Settings2 />
           </button>
@@ -803,33 +894,61 @@
           {const mixes = $derived(personalMixes(playlists, p.account.user))}
           {#if recommend || mixes.length}
             <h2>Made for you</h2>
-            {@render shelf(mixes, "Playlist", true)}
+            {#key !!recommend}{@render shelf(mixes, "Playlist", true)}{/key}
           {:else if previews.length}
             <h2>Recently added</h2>
             {@render shelf(previews, "Album")}
           {/if}
           {#if p.home.favorites.length}
-            {@render heading("Favorites", "Favorites")}
-            {#each p.home.favorites.slice(0, wide ? 4 : 2) as s, i}
-              {@render track(s, p.home.favorites, "Favorites", i)}
-            {/each}
+            <HomeRows
+              label="favorites"
+              count={p.home.favorites.length}
+              size={p.settings.favoriteRows || (wide ? 4 : 2)}
+            >
+              {#snippet headingContent()}{@render heading("Favorites", "Favorites")}{/snippet}
+              {#snippet children(start, end)}
+                {#each p.home.favorites.slice(start, end) as s, i}
+                  {@render track(s, p.home.favorites, "Favorites", start + i)}
+                {/each}
+              {/snippet}
+            </HomeRows>
           {/if}
           {#if playlists.length}
-            {@render heading("Playlists", "Library")}
-            {#each playlists.slice(0, 4) as item}{@render collection(item, "Playlist")}{/each}
+            <HomeRows label="playlists" count={playlists.length} size={p.settings.playlistRows}>
+              {#snippet headingContent()}{@render heading("Playlists", "Library")}{/snippet}
+              {#snippet children(start, end)}
+                {#each playlists.slice(start, end) as item}
+                  {@render collection(item, "Playlist")}
+                {/each}
+              {/snippet}
+            </HomeRows>
           {/if}
           {#if p.home.recent.length}
             <h2>Recently played</h2>
             {@render shelf(p.home.recent, "Album")}
           {/if}
           {#if p.home.songs.length}
-            <button class="heading" onclick={() => p.start(p.home.songs, "Library shuffle", true)}>
-              <h2>Library shuffle</h2>
-              <Shuffle />
-            </button>
-            {#each p.home.songs.slice(0, 8) as s, i}
-              {@render track(s, p.home.songs, "Library shuffle", i)}
-            {/each}
+            <HomeRows
+              label="shuffle tracks"
+              count={p.home.songs.length}
+              size={p.settings.shuffleRows}
+              onlast={moreShuffle}
+            >
+              {#snippet headingContent()}
+                <button
+                  class="heading"
+                  onclick={() => p.start(p.home.songs, "Library shuffle", true)}
+                >
+                  <h2>Library shuffle</h2>
+                  <Shuffle />
+                </button>
+              {/snippet}
+              {#snippet children(start, end)}
+                {#each p.home.songs.slice(start, end) as s, i}
+                  {@render track(s, p.home.songs, "Library shuffle", start + i)}
+                {/each}
+              {/snippet}
+            </HomeRows>
           {:else if !albums.length && !playlists.length && !p.home.favorites.length}
             <div class="empty">
               <Disc3 />
@@ -873,37 +992,41 @@
             {#if searching}<small>Searching server…</small>{/if}
             {#if (filter === "All" || filter === "Artists") && foundArtists.length}
               <h3>Artists</h3>
-              {#each foundArtists.slice(0, filter === "All" ? 3 : undefined) as a}
+              {#each foundArtists.slice(0, filter === "All" ? 3 : searchLimit) as a}
                 {@render collection(a, "Artist")}
               {/each}
             {/if}
             {#if (filter === "All" || filter === "Albums") && foundAlbums.length}
               <h3>Albums</h3>
               {@render collectionGrid(
-                newestFirst(foundAlbums).slice(0, filter === "All" ? (wide ? 3 : 2) : 100),
+                newestFirst(foundAlbums).slice(0, filter === "All" ? (wide ? 3 : 2) : searchLimit),
               )}
             {/if}
             {#if (filter === "All" || filter === "Playlists") && foundLists.length}
               <h3>Playlists</h3>
-              {#each foundLists.slice(0, filter === "All" ? 3 : 100) as a}
+              {#each foundLists.slice(0, filter === "All" ? 3 : searchLimit) as a}
                 {@render collection(a, "Playlist")}
               {/each}
             {/if}
             {#if (filter === "All" || filter === "Songs") && found.length}
               <h3>Songs</h3>
-              {#each found.slice(0, 150) as s}{@render track(s, [s], "Search", 0)}{/each}
+              {#each found.slice(0, searchLimit) as s}{@render track(s, [s], "Search", 0)}{/each}
             {/if}
-            {#if
-              !searching &&
-              !(filter === "Artists"
+            {const results = $derived(
+              filter === "Artists"
                 ? foundArtists.length
                 : filter === "Albums"
                   ? foundAlbums.length
                   : filter === "Playlists"
                     ? foundLists.length
-                    : filter === "Songs"
-                      ? found.length
-                      : found.length + foundAlbums.length + foundLists.length + foundArtists.length)
+                    : found.length,
+            )}
+            {@render more(results, searchLimit, () => (searchLimit += batch))}
+            {#if
+              !searching &&
+              !results &&
+              (filter !== "All" ||
+                !(foundAlbums.length || foundLists.length || foundArtists.length))
             }
               <p>No matches. Try another name or filter.</p>
             {/if}
@@ -913,10 +1036,10 @@
           {const items = $derived(sorted(groups[category], prefs[category].sort))}
           {const shown = $derived(items.slice(0, limits[category]))}
           <BrowseControls {category} bind:preference={prefs[category]} />
-          {#if category === "Albums" && loadingAlbums}
+          {#if (category === "Albums" || artistDates) && loadingAlbums}
             <p>Loading albums…</p>
-          {:else if category === "Albums" && incomplete}
-            <p>Couldn’t refresh albums. Reopen Albums to retry.</p>
+          {:else if (category === "Albums" || artistDates) && incomplete}
+            <p>Couldn’t refresh albums. Reopen this list to retry.</p>
           {:else if !items.length}
             <p>No {category.toLowerCase()} yet.</p>
           {/if}
@@ -925,11 +1048,7 @@
           {:else}
             {@render collectionGrid(shown, kinds[category], prefs[category].layout)}
           {/if}
-          {#if shown.length < items.length}
-            <button class="setting link" onclick={() => (limits[category] += 60)}>
-              Show more ({items.length - shown.length} remaining)
-            </button>
-          {/if}
+          {@render more(items.length, limits[category], () => (limits[category] += batch))}
         {:else if page === "Library"}
           {#each categories as category}
             {const Icon = $derived(categoryIcons[category])}
@@ -956,33 +1075,40 @@
             {/if}
           {/each}
         {:else if page === "Settings"}
+          {#each settings as [name, Icon, description]}
+            <button class="setting" onclick={() => go(name)}>
+              <Icon />
+              <span class="meta">
+                {name === "Download settings" ? "Downloads" : name}
+                <small>{description}</small>
+              </span>
+              <ChevronRight />
+            </button>
+          {/each}
+        {:else if page === "Account"}
           <h3>{p.account.user}</h3>
-          <small>{p.account.base}</small>
+          <small class="facts">{p.account.base}</small>
           <button
             class="setting"
             onclick={() => (p.session?.online ? p.refresh() : (login = true))}
           >
             <RefreshCw />{p.session?.online ? "Refresh library" : "Sign in"}
           </button>
-          <button class="setting" onclick={() => go("Appearance")}>
-            <Palette />Appearance<span class="space"></span><ChevronRight />
-          </button>
-          <h3>Data & storage</h3>
-          {@render downloadSettingsLink()}
-          <button class="setting" onclick={() => go("Playback cache")}>
-            <Clock3 />Playback cache<span class="space"></span><ChevronRight />
-          </button>
           <button class="setting" onclick={() => p.logout().catch((e) => p.tell(e))}>
-            Sign out
+            <LogOut />Sign out
           </button>
+        {:else if page === "Home screen"}
+          <HomeSettings {p} />
+        {:else if page === "Playback"}
+          <PlaybackSettings {p} />
+        {:else if page === "Streaming"}
+          <Streaming {p} />
         {:else if page === "Download queue" && queue}
           <DownloadQueue {p} {queue} {artist} />
           {@render downloadSettingsLink()}
         {:else if page === "Download settings" && queue}
           <DownloadSettings {p} {queue} />
           {@render queueLink()}
-        {:else if page === "Playback cache"}
-          <PlaybackSettings {p} />
         {:else if page === "Appearance"}
           <Appearance {p} />
         {:else}
@@ -994,7 +1120,7 @@
           {#if isDetail() && selected}
             {const item = $derived(selected)}
             <div class={["detail", { portrait: page === "Artist" }]}>
-              <Cover {p} id={item.coverArt} large />
+              <Cover {p} {item} large />
               <h1>{item.name}</h1>
               {#if page === "Artist"}
                 {const count = $derived(item.albumCount ?? item.album?.length ?? 0)}
@@ -1068,8 +1194,18 @@
                 three: layout === "Three columns",
               }}
             >
-              {#each visible as s, i}{@render track(s, visible, name, i, page === "Album")}{/each}
+              {#each
+                page === "Downloads" || page === "Favorites"
+                  ? visible.slice(0, limits[page])
+                  : visible as s, i
+              }
+                {@render track(s, visible, name, i, page === "Album")}
+              {/each}
             </div>
+            {#if page === "Downloads" || page === "Favorites"}
+              {const category = $derived(page as "Downloads" | "Favorites")}
+              {@render more(visible.length, limits[category], () => (limits[category] += batch))}
+            {/if}
           {:else}
             <p>
               {fetching
@@ -1115,6 +1251,9 @@
         <TrackActions {p} song={menuSong} {queueKey} {byline} {albumOf} {closeMenu} />
       {/if}
     </dialog>
+  {/if}
+  {#if p.waiting && !p.notice}
+    <button class="toast" onclick={() => p.retry()}>Waiting for playable music · Retry</button>
   {/if}
   {#if p.notice}
     {#if p.undo}

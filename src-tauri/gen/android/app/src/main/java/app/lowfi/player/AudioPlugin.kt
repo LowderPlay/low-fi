@@ -4,12 +4,8 @@ import android.app.Activity
 import android.content.ComponentName
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.Uri
-import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -74,21 +70,16 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         val position = (args.getDouble("position") * 1000).toLong().coerceAtLeast(0)
         when (args.getString("action")) {
             "load" -> {
-                val tracks = items(args)
+                val tracks = mediaItems(args.getJSONArray("tracks"))
                 require(tracks.isNotEmpty())
                 player.playWhenReady = !args.getBoolean("paused")
                 player.setMediaItems(tracks, 0, position)
                 player.prepare()
             }
-            "upcoming" -> {
-                val start = player.currentMediaItemIndex + 1
-                if (start <= player.mediaItemCount) {
-                    player.replaceMediaItems(start, player.mediaItemCount, items(args))
-                }
-            }
+            "refresh" -> PlaybackService.continuation?.refresh()
             "play" -> {
                 if (player.playbackState == Player.STATE_IDLE) player.prepare()
-                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+                PlaybackService.continuation?.refresh()
                 player.play()
             }
             "pause" -> player.pause()
@@ -101,27 +92,9 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                 val tracks = args.getJSONArray("tracks")
                 PlaybackService.updateFavorites(List(tracks.length()) { tracks.getJSONObject(it).getString("id") }.toSet())
             }
+            "history" -> PlayHistory.configure(context, args.getJSONObject("history"))
             "state" -> Unit
             else -> error("Invalid playback action")
-        }
-    }
-
-    private fun items(args: JSObject): List<MediaItem> {
-        val tracks = args.getJSONArray("tracks")
-        return List(tracks.length()) { index ->
-            val track = tracks.getJSONObject(index)
-            val uri = Uri.parse(track.getString("url"))
-            require(uri.scheme == "http" && uri.host == "127.0.0.1")
-            val metadata = MediaMetadata.Builder()
-                .setExtras(Bundle().apply { putString("songId", track.getString("songId")) })
-                .setTitle(track.getString("title"))
-                .setArtist(track.optString("artist"))
-                .build()
-            MediaItem.Builder()
-                .setMediaId(track.getString("id"))
-                .setUri(uri)
-                .setMediaMetadata(metadata)
-                .build()
         }
     }
 
@@ -129,6 +102,9 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         val caps = network?.let { it.getNetworkCapabilities(it.activeNetwork) }
         val ended = player.playbackState == Player.STATE_ENDED
         return JSObject()
+            .put("heard", PlaybackService.continuation?.heard())
+            .put("run", player.currentMediaItem?.mediaMetadata?.extras?.getLong("run"))
+            .put("play", PlayHistory.pending())
             .put("favoriteRevision", PlaybackService.favoriteRevision)
             .put("playing", player.playWhenReady && !ended && player.playerError == null)
             .put("buffering", player.playbackState == Player.STATE_BUFFERING)

@@ -1,6 +1,7 @@
+import { artistCatalog } from "../src/entities/music"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { albumCatalog, preferences, sorted } from "../src/features/browse"
+import { extendShuffle, albumCatalog, preferences, sorted } from "../src/features/browse"
 
 test("saved library views are independent and reject sorts from other pages", () => {
   const views = preferences()
@@ -76,4 +77,45 @@ test("album catalog deduplicates overlaps and rejects partial, repeated or cance
     }, signal),
     { name: "AbortError" },
   )
+})
+
+test("paging shuffle preserves track positions and ignores duplicate or failed batches", async () => {
+  const first = { id: "1", title: "First" }
+  const next = { id: "2", title: "Next" }
+  const songs = [first]
+  const more = await extendShuffle(songs, async () => [next, { ...first, title: "Changed" }, next])
+  assert.deepEqual(more, [first, next])
+  assert.equal(await extendShuffle(more, async () => [first]), more)
+  await assert.rejects(
+    extendShuffle(more, async () => {
+      throw Error("offline")
+    }),
+    /offline/,
+  )
+  assert.deepEqual(more, [first, next])
+})
+
+test("artist date sorting uses the first addition, preserves server dates and keeps undated artists last", () => {
+  const index = [
+    { id: "a", name: "Alpha", albumCount: 2 },
+    { id: "b", name: "Beta", created: "2024-01-01" },
+    { id: "c", name: "Gamma", created: "invalid" },
+    { id: "d", name: "Delta" },
+  ]
+  const albums = [
+    { id: "new", name: "New", artistId: "a", artist: "Alpha", created: "2026-01-01", year: 1990 },
+    { id: "old", name: "Old", artists: index.slice(0, 2), created: "2022-01-01", year: 2022 },
+  ]
+  const tracks = [
+    { id: "song", title: "Song", artistId: "e", artist: "Echo", created: "2023-01-01" },
+  ]
+  const artists = artistCatalog(tracks, albums, index)
+  const ids = (sort: string) =>
+    sorted(artists, preferences({ Artists: { sort, layout: "List" } }).Artists.sort).map(
+      (artist) => artist.id,
+    )
+  assert.deepEqual(ids("Recently added"), ["b", "e", "a", "d", "c"])
+  assert.deepEqual(ids("First added"), ["a", "e", "b", "d", "c"])
+  assert.equal(artists.find((a) => a.id === "a")?.albumCount, 2)
+  assert.equal(index[0].created, undefined)
 })

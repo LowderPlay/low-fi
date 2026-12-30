@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { activeLine, clock, instantMix } from "../src/entities/music"
-import { advance, move, playable, upcoming, empty, entry } from "../src/features/queue"
+import { advance, move, playable, empty, entry } from "../src/features/queue"
 const [first, missing, copy, last] = ["a", "b", "a", "c"].map((id) => entry({ id, title: id }))
 test("offline advance preserves skipped songs and duplicate occurrences", () => {
   const q = { ...empty(), now: first, next: [missing, copy, last] }
@@ -13,12 +13,11 @@ test("offline advance preserves skipped songs and duplicate occurrences", () => 
   assert.deepEqual(playable(after.next, true, {}), [missing, last])
   assert.deepEqual(playable(after.next, false, {}), [])
 })
-test("reordering does not mutate old snapshot or consume cached prefetch slots", () => {
+test("reordering preserves the old snapshot and occurrence identities", () => {
   const before = [first, missing, copy, last]
   const after = move(before, 3, 0)
-  assert.deepEqual(upcoming(after, { a: "cached" }, 2), ["c", "b"])
+  assert.deepEqual(after, [last, first, missing, copy])
   assert.equal(before[0], first)
-  assert.deepEqual(upcoming(after, {}, 0), [])
 })
 test("lyrics respect signed offsets and gaps when seeking", () => {
   const l = {
@@ -42,7 +41,7 @@ test("manual colors and sampled RGB both produce a usable accent", () => {
   assert.doesNotMatch(legible("#ff9367"), /NaN/)
 })
 
-import { continuation, enqueue, type Queue } from "../src/features/queue"
+import { enqueue, type Queue } from "../src/features/queue"
 
 test("autoplay preserves explicit duplicates, source and ordering until a suggestion begins", () => {
   const q: Queue = {
@@ -52,9 +51,11 @@ test("autoplay preserves explicit duplicates, source and ordering until a sugges
     now: first,
     next: [missing, copy],
   }
-  const picks = continuation(q, [first.song, missing.song, last.song, last.song], true, {})
-  assert.deepEqual(picks, [last.song])
-  const auto = { ...entry(picks[0]), autoplay: true as const }
+  const auto = { ...entry(last.song), autoplay: true as const }
+  assert.deepEqual(
+    enqueue([{ ...auto, autoplay: undefined, suggested: true }], first, false)[0],
+    first,
+  )
   const manual = entry(last.song)
   const next = enqueue([...q.next, auto], manual, false)
   assert.deepEqual(next, [missing, copy, manual, auto])
@@ -66,43 +67,6 @@ test("autoplay preserves explicit duplicates, source and ordering until a sugges
   assert.equal(radio.name, "Autoplay")
   assert.equal(radio.source, undefined)
   assert.deepEqual(radio.next, [copy, manual])
-})
-
-test("offline autoplay retains unreachable tracks and only repeats when necessary", () => {
-  const q = { ...empty(), now: first, next: [missing] }
-  const local = [missing.song, copy.song, last.song]
-  assert.deepEqual(continuation(q, local, false, { a: "cached", c: "downloaded" }), [last.song])
-  assert.deepEqual(continuation(q, local, false, { a: "cached" }), [first.song])
-  assert.deepEqual(continuation(q, local, false, {}), [])
-  assert.deepEqual(continuation(q, local, false, { a: "cached" }, new Set(["a"])), [])
-  assert.deepEqual(q.next, [missing])
-})
-
-test("autoplay favors fresh songs and does not refill from removed or failed tracks", () => {
-  const q = { ...empty(), past: [first], now: missing }
-  const available = [first.song, missing.song, last.song]
-  assert.deepEqual(continuation(q, available, true, {}), [last.song])
-  assert.deepEqual(continuation(q, available, true, {}, new Set(["c"])), [first.song])
-  assert.deepEqual(continuation(q, available, true, {}, new Set(["a", "b", "c"])), [])
-  assert.deepEqual(continuation({ ...q, next: [last] }, available, true, {}), [])
-  assert.equal(
-    continuation(
-      q,
-      Array.from({ length: 50 }, (_, i) => ({ id: String(i), title: "Track" })),
-      true,
-      {},
-    ).length,
-    8,
-  )
-})
-
-import { followNative } from "../src/features/queue"
-test("background advance keeps unsent tracks and consumes submitted occurrences once", () => {
-  const q = { ...empty(), now: first, next: [missing, copy, last] }
-  const after = followNative(q, [copy.key, last.key], last.key)
-  assert.deepEqual(after.next, [missing])
-  assert.deepEqual(after.past, [first, copy])
-  assert.equal(after.now, last)
 })
 
 import { selectEntry, removeEntry } from "../src/features/queue"

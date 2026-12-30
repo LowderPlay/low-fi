@@ -17,3 +17,21 @@ Enter **demo** for both username and password. Use only these synthetic credenti
 3. Star a song and refresh. Check the favorite change, then download a song and allow prefetch to finish. Stop the fixture. Verify playback and queue edits with cached and downloaded tracks. Restart the fixture and verify recovery.
 
 The fixture implements the subset of Subsonic used by Low-fi. It uses deterministic recommendations, identical audio and in-memory state. Validate actual server compatibility, codec diversity and timing under poor cellular coverage separately.
+
+## Scrobbling
+
+Play a 20-second fixture track for at least 10 seconds. Expect one `scrobble` line for that song. Skip the next track immediately and confirm it is absent from submissions. Remove the ADB reverse mapping during cached playback, background the app and restore the mapping. Return to the app and check that qualifying offline plays arrive. In Settings → Playback turn off Scrobble plays, restart and play another track. Expect no new submissions.
+
+## Accelerated background playback
+
+Use `python3 tests/fixture.py --fast` for one-second tones and 45 occurrences in Roadside. Use a fresh fixture account cache to avoid previously stored 20-second files. Play Roadside, remove the Android activity from Recents, lock the screen and let the playlist finish. Verify Media3 changes tracks past the initial 40 and continues after the 45th. Reopen, check the cursor and repeat with the other engine. With complete cached files, repeat after disabling both Wi-Fi and mobile data. Test long real tracks separately.
+
+## Home and artwork
+
+Slow Motion omits the track cover ID. All That Remains points to an unavailable image. Expect artist photos for both, then disc icons when the fallback is off. In Settings → Home screen disable Current track mix, set Playlists to two rows and reopen Home. Expect Daily Mix first and three playlist pages ending with After Dark. Swipe back to the first page. Reach the final Library shuffle page and check for one more random batch. The fixture returns the same IDs, so the list should stay the same length.
+
+## Automatic paging and live playback
+
+Run `python3 tests/fixture.py --large` for 125 extra artists and albums. Scroll through Artists and Albums without pressing Show more. Reach Test Artist 125 and Test Album 125, open a detail and go back.
+
+With Now playing enabled under Settings → Playback, expect a `nowPlaying` line when playback starts. Keep the screen off through a track change. Each new track should be reported once. Disable Now playing, leave Scrobble plays on and play another song. Only the qualifying history entry should appear.

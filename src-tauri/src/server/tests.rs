@@ -18,6 +18,14 @@ async fn fixture(
     }
     let mut data = match path.as_str() {
         "ping.view" => json!({}),
+        "scrobble.view"
+            if q["id"] == "s&1"
+                && q["time"] == "1700000000123"
+                && q["submission"] == "true"
+                && !q.contains_key("account") =>
+        {
+            json!({})
+        }
         "getOpenSubsonicExtensions.view" => json!({"openSubsonicExtensions":[
             {"name":"sonicSimilarity","versions":[1]},
             {"name":"songLyrics","versions":[1,2]}
@@ -156,4 +164,20 @@ async fn searches_encode_reserved_characters_and_preserve_lyric_timing() {
     assert_eq!(lyrics["structuredLyrics"][0]["line"][0]["start"], 1200);
     assert!(server.api("getAlbum", json!({})).await.is_err());
     assert!(server.api("unknown", json!({})).await.is_err());
+}
+
+#[tokio::test]
+async fn scrobble_preserves_offline_play_time_and_reports_rejections() {
+    let server = local().await;
+    let play = json!({"id":"s&1","time":1700000000123_i64,"account":"local"});
+    server.api("scrobble", play).await.unwrap();
+    assert!(matches!(
+        server
+            .api("scrobble", json!({"id":"missing","time":1}))
+            .await,
+        Err(ServerError::MissingTrack)
+    ));
+    for invalid in [json!({"id":"s&1","time":-1}), json!({"time":1})] {
+        assert!(server.api("scrobble", invalid).await.is_err());
+    }
 }

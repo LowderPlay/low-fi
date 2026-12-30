@@ -8,19 +8,19 @@ Rust owns network requests and media storage. The Subsonic adapter lives in `src
 
 The temporary budget starts at 512 MB and includes completed audio and artwork. While playing, prefetch selects two missing upcoming tracks, skipping existing local copies. Settings allows zero, one or two on Android cellular connections. This setting governs Low-fi prefetch. Normal player buffering can still consume mobile data. Cache cleanup prefers older files and protects upcoming items where possible.
 
-On Android a Media3 service owns audio focus, media controls, playback and automatic advance. The UI supplies up to 40 upcoming occurrences at a time and reconciles with the service while active. WebView suspension can delay queue replenishment, prefetch changes and saving the latest position. Desktop uses an HTML audio element, system media controls where available and the same Rust proxy. When resuming a saved queue, wait for playback to start before seeking and ignore startup time updates until the seek is issued.
+On Android a Media3 service owns audio focus, media controls, playback and automatic advance. Kotlin requests a rolling window of up to 40 upcoming occurrences directly from the Rust [continuation coordinator](continuation.md). The service can replenish the queue, switch network policy and prefetch with no activity or WebView. Android can still stop the process. Desktop uses an HTML audio element, system media controls where available and the same Rust engine and proxy. On resume, desktop waits for playback to start before seeking and ignores startup time updates until the seek is issued.
 
 The Home view combines server playlists, similarity results, favorites, recently added or played albums and a library shuffle. Search merges server results with known local metadata. It does not mirror a whole library. A complete audio file is necessary for offline playback. Having a cached track list or recommendation alone does not provide audio.
 
-When at most two playable songs remain ahead, use the last playable song as the recommendation seed. Append up to eight choices, preferring tracks outside the last 30 plays. Fall back to random server tracks and the known library. Offline, use only completed local files. A single playable track can repeat. Explicit additions go ahead of the generated tail. If Android suspends the WebView long enough for Media3 to exhaust its batch, the service can replay the last track until the WebView resumes.
+Settings → Playback → Mix engine selects Personalized or Classic per account. Both engines preserve explicit order, handle incomplete local libraries and apply to instant mixes and ordinary queues. Skipping and reordering are independent of whether the listener sends plays to their server.
 
 Downloads shows completed manual and automatic downloads. Playback cache is managed internally. Temporary copies are playable offline and are never listed as downloads.
 
-Settings → Playback cache controls a 128 MB to 8 GB temporary budget. Android selects a bitrate cap using the active network transport, with 128 kbps on mobile data and the server default on Wi-Fi. Desktop uses the Wi-Fi and wired preference. The Rust proxy sends maxBitRate for new streams and prefetch requests when a cap is set. Existing files and in-flight transfers keep their quality. A manual offline save of a completed temporary copy retains its existing encoding.
+Settings → Streaming → Cache limit controls a 128 MB to 8 GB temporary budget. Android selects a bitrate cap using the active network transport, with 128 kbps on mobile data and the server default on Wi-Fi. Desktop uses the Wi-Fi and wired preference. The Rust proxy sends maxBitRate for new streams and prefetch requests when a cap is set. Existing files and in-flight transfers keep their quality. A manual offline save of a completed temporary copy retains its existing encoding.
 
 ## Permanent downloads
 
-Settings → Download settings controls the active account’s permanent transfers. Favorites are opt-in. The queue merges explicit requests with eligible favorites, deduplicates by song ID and skips completed downloads. Explicit requests take priority. Canceling a favorite or deleting its download excludes it from automatic saving. A new manual request or removing and re-adding the favorite in Low-fi clears that exclusion. Unstarring a song or disabling the feature preserves completed files.
+Settings → Downloads controls the active account’s permanent transfers. Favorites are opt-in. The queue merges explicit requests with eligible favorites, deduplicates by song ID and skips completed downloads. Explicit requests take priority. Canceling a favorite or deleting its download excludes it from automatic saving. A new manual request or removing and re-adding the favorite in Low-fi clears that exclusion. Unstarring a song or disabling the feature preserves completed files.
 
 IndexedDB stores the requested tracks, exclusions, preferences and pause state under the server and user key. The controller runs one download at a time while the app is active. Failed items can be retried individually. A reconnect retries outstanding work. Closing the app or suspending the Android WebView can interrupt processing. Incomplete transfers restart from the beginning.
 
@@ -33,3 +33,21 @@ Permanent transfers have separate jobs from streams and prefetch, so a lower-bit
 The Android Media3 service attaches a heart to the current track. It sends a native PUT or DELETE to the session’s loopback endpoint for the registered song. Rust resolves the song ID and calls star or unstar with the active account. The service updates the icon after server confirmation and increments a revision that the UI checks when polling resumes. In-app changes send the updated set of favorites to the service. An offline toggle reports a failure and keeps the existing state.
 
 The Tauri `api` command returns failures with a `kind` and a user-facing `message`. Rust retains transport and decoding causes until the IPC boundary and strips signed request URLs from network errors. During Home refresh, a cached catalog suppresses `connection` notices. Other `request` failures stay visible regardless of message wording.
+
+## Now playing
+
+Settings → Playback → Now playing is stored per account. On first use it follows the existing scrobbling preference, defaulting to on. The two switches are independent after that.
+
+The Rust playback coordinator checks the active run, sequence and queue occurrence before announcing a song. Android sends Media3’s actual playing state separately from play intent, so buffering can trigger queue refill without announcing a track. Desktop reports HTML audio readiness. The coordinator sends [Subsonic scrobble](https://opensubsonic.netlify.app/docs/endpoints/scrobble/) with `submission=false` and no timestamp in a separate task. Periodic updates and buffering within the same occurrence do not repeat it.
+
+Pausing, losing connectivity, disabling sharing or changing tracks cancels the local announcement task. Resuming or reconnecting can announce the current song again. Reports are best effort and never queued for offline replay. The API has no pause or stop event. The server expires its own listing.
+
+## Scrobbling
+
+Settings → Playback → Scrobble plays is on by default per server and username. A known-duration track qualifies after half its duration or four minutes, whichever comes first. The client sends a Subsonic [scrobble](https://opensubsonic.github.io/docs/endpoints/scrobble/) submission with the song ID and original start time in Unix milliseconds. A server may forward plays to services configured there.
+
+Desktop uses the HTML audio element's played ranges, excluding seek gaps and counting overlapping ranges only once. The desktop pending list and last qualified occurrence are in account-specific local storage. Media3 measures elapsed time only while playing, using a timer and player events on the service looper. It records qualified occurrences in account-specific SharedPreferences even with a suspended WebView. Resuming the same qualified occurrence does not generate another submission. Distinct queued copies count independently. Partial listening time is not retained across process restarts.
+
+The player polls for pending plays, sends one at a time through Rust and acknowledges the occurrence after success. Rust checks the active account and sends only approved parameters. A missing track (Subsonic error 70) is skipped. Other failures back off for a minute. Playback never waits for delivery. Offline submissions resume with the account online and the UI active. Delivery is best effort. A lost response after server acceptance can cause a repeat submission.
+
+Turning off scrobbling discards pending plays and stops collection for that account. It cannot retract a request already sent. Scrobbling is independent of queue ordering and instant mix generation.

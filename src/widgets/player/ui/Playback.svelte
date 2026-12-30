@@ -13,7 +13,14 @@
     Ellipsis,
   } from "@lucide/svelte"
   import { gesture, reveal } from "../../../shared/lib/gestures"
-  import { activeLine, clock, type Song, type List, type Credit } from "../../../entities/music"
+  import {
+    activeLine,
+    clock,
+    credits,
+    type Song,
+    type List,
+    type Credit,
+  } from "../../../entities/music"
   import type { Player } from "../model/player.svelte"
   import Cover from "./Cover.svelte"
   import TrackTitle from "./TrackTitle.svelte"
@@ -89,10 +96,20 @@
     style:--position={(100 * p.seconds) / (p.duration || 1) + "%"}
   >
     <div class="rowmain">
-      <Cover {p} id={now.coverArt} /><span class="meta">
+      <Cover {p} item={now} /><span class="meta">
         <button class="hit" onclick={() => show("Player")}>
           <TrackTitle {p} song={now} />
-        </button>{@render byline(now, wide)}
+          <small>
+            {[
+              credits(now)
+                .map((artist) => artist.name)
+                .join(", "),
+              (wide || !now.artist) && now.album,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </small>
+        </button>
       </span>
     </div>
     {#if wide}
@@ -151,7 +168,11 @@
         </span>{@render controls()}
       </div>
     {:else}
-      <div class="playing scroll" {@attach reveal(panel)}>
+      <div
+        class="playing scroll"
+        {@attach reveal(panel)}
+        {@attach gesture({ up: !wide && panel === "Player" ? () => show("Queue") : undefined })}
+      >
         {#if panel === "Player"}
           <button
             class="artwork"
@@ -159,7 +180,7 @@
             onclick={() => menu(now!)}
             {@attach gesture({ ...skipGesture, down: wide ? undefined : back })}
           >
-            <Cover {p} id={now.coverArt} large />
+            <Cover {p} item={now} large />
           </button>
         {:else}
           <div

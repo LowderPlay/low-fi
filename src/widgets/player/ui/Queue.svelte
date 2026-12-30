@@ -81,18 +81,20 @@
 {#snippet item(e: Entry, i = -1)}
   {const s = $derived(e.song)}
   {const current = $derived(e.key === p.queue.now?.key)}
-  <div class={["track", "queue-row", { current, past: !current && i < 0 }]}>
+  <div
+    class={["track", "queue-row", { current, past: !current && i < 0 }]}
+    {@attach gesture({ left: current ? undefined : () => p.remove(e.key) })}
+  >
     {#if !current}
       <span class="remove-hint" aria-hidden="true"><Trash2 /></span>
     {/if}
     <div
       class="rowmain"
       {@attach gesture({
-        left: current ? undefined : () => p.remove(e.key),
         hold: () => menu(s, current ? undefined : e.key),
       })}
     >
-      <Cover {p} id={s.coverArt} /><span class="meta">
+      <Cover {p} item={s} /><span class="meta">
         <button
           class="hit"
           onclick={() =>

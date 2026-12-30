@@ -36,6 +36,7 @@ type Result<T> = std::result::Result<T, String>;
 pub struct Media(Arc<Endpoint>);
 
 struct Endpoint {
+    playback: Arc<crate::continuation::Playback>,
     base: String,
     store: Arc<Store>,
     listener: JoinHandle<()>,
@@ -141,16 +142,34 @@ impl Media {
             &format!("/{token}/{{key}}/favorite"),
             axum::routing::put(proxy::favorite).delete(proxy::favorite),
         );
-        let app = app.with_state(store.clone());
-        let listener = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
+        let playback = crate::continuation::Playback::open(root, store.server.clone()).await;
+        let endpoint = Arc::new_cyclic(move |weak| {
+            #[cfg(not(any(target_os = "android", test)))]
+            let _ = weak;
+            #[cfg(any(target_os = "android", test))]
+            let app = app
+                .route(
+                    &format!("/{token}/{{key}}/queue"),
+                    axum::routing::post(proxy::queue),
+                )
+                .layer(axum::Extension(weak.clone()));
+            let app = app.with_state(store.clone());
+            let listener = tokio::spawn(async move {
+                let _ = axum::serve(listener, app).await;
+            });
+            Endpoint {
+                playback,
+                base: format!("http://{addr}/{token}"),
+                store,
+                listener,
+                prefetch: StdMutex::default(),
+            }
         });
-        Ok(Self(Arc::new(Endpoint {
-            base: format!("http://{addr}/{token}"),
-            store,
-            listener,
-            prefetch: StdMutex::default(),
-        })))
+        Ok(Self(endpoint))
+    }
+
+    pub fn playback(&self) -> &Arc<crate::continuation::Playback> {
+        &self.0.playback
     }
 
     fn register(&self, id: &str, cover: bool) -> String {

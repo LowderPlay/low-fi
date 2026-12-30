@@ -16,7 +16,6 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -26,6 +25,8 @@ class PlaybackService : MediaSessionService() {
     private lateinit var session: MediaSession
 
     companion object {
+        internal var continuation: Continuation? = null
+            private set
         private var favorites = emptySet<String>()
         private var refresh: (() -> Unit)? = null
         var favoriteRevision = 0
@@ -112,34 +113,13 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
+        continuation = Continuation(this, player)
+        PlayHistory.attach(player)
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateHeart()
             }
 
-            // The WebView normally supplies the next batch before the queue ends.
-            // If Android suspends it, keep the last playable item going until it wakes.
-            override fun onPlaybackStateChanged(state: Int) {
-                if (state != Player.STATE_ENDED || !player.playWhenReady) return
-                val last = player.currentMediaItem ?: return
-                Handler(Looper.getMainLooper()).postDelayed({
-                    if (::session.isInitialized && player.playbackState == Player.STATE_ENDED &&
-                        player.playWhenReady && player.currentMediaItem == last && player.duration > 0) {
-                        player.seekToDefaultPosition()
-                        player.play()
-                    }
-                }, 1500)
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                // The WebView can be suspended. Advance here even with the screen locked.
-                Handler(Looper.getMainLooper()).post {
-                    if (player.playerError === error && player.playWhenReady && player.hasNextMediaItem()) {
-                        player.seekToNextMediaItem()
-                        player.prepare()
-                    }
-                }
-            }
         })
 
         val openPlayer = PendingIntent.getActivity(
@@ -156,6 +136,9 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         refresh = null
+        continuation?.close()
+        continuation = null
+        PlayHistory.attach(null)
         session.player.release()
         session.release()
         super.onDestroy()

@@ -54,3 +54,47 @@ The frozen offline pnpm install, formatting checks, lint, Vite build, 26 TypeScr
 Formatting, lint, the Vite production build, 26 TypeScript tests and 14 Rust tests passed. Ten isolated TypeScript and Svelte import cases checked that lint permits local and lower-layer public imports and rejects upward, sibling and private imports.
 
 Offscreen WebKitGTK at 360 and 1180 pixels exercised sign-in, track selection, opening track options and the queue, and Ctrl+K search. The narrow check also collapsed the player. Tauri IPC and audio playback were simulated. This pass did not exercise Android or a live server.
+
+## Scrobbling
+
+- Oxfmt, rustfmt, Oxlint, layer checks, svelte-check and Clippy passed. All 30 TypeScript and 15 Rust tests passed. Coverage includes disjoint played ranges, threshold timing, duplicate occurrences, account isolation, retries, opt-out, signed server requests, original timestamps and missing tracks.
+- Built the x86-64 Android debug APK. On the API 37 emulator, played the local 20-second fixture and observed one submission for the first song. Removed the ADB reverse mapping with the app backgrounded and saw the next qualified play in local storage. After reconnecting and foregrounding the app the server received the pending play.
+- Verified that the setting explanation wraps on a phone. Shift+Tab and Space toggled the checkbox. Force-stopping and reopening the app preserved the disabled choice. Playback passed 16 seconds without a new submission or queued play.
+- Desktop playback accounting was initially tested with synthetic played ranges. The following continuation pass also exercised the Linux player.
+
+## Background continuation
+
+Used the [accelerated fixture](../../tests/README.md) with one-second tones and 15 unique songs. These results cover queue behavior. The synthetic scores cannot establish whether a real library sounds better.
+
+- Oxfmt, rustfmt, Oxlint, layer checks, svelte-check and Clippy passed. All 27 TypeScript and 27 Rust tests passed. The former TypeScript continuation tests moved to the Rust playback suite. Linux debug and Android arm64 and x86-64 debug builds succeeded. Installed the final APK on the emulator and resumed the saved queue.
+- On the API 37 emulator, Roadside played through its 45 explicit occurrences, including duplicate songs, then continued into generated music. Android logged activity destruction before the end of the playlist. The first attempt to reopen left an empty window. After handling the new activity request, reopening attached to the same process and kept audio running.
+- With Classic active, removed the activity from Recents, disabled both network transports and turned the screen off. The queue history grew from 112 to 170 occurrences with local audio. Android reported no default network. After reconnection the UI and Media3 agreed on the current song.
+- Started a Personalized instant mix from Slow Motion. After activity destruction, the screen-off checkpoint advanced from one past occurrence to 44 distinct past keys covering all 15 songs, with five upcoming choices. Reopening kept the same process. Pausing showed High Water in the UI, Media3 and Rust checkpoint.
+- On Linux, played Favorites through HTML audio against the fixture in a private virtual X display. Playback continued into Autoplay. Changed Personalized to Classic with the keyboard while the player was active, then confirmed advancement and a Classic tail. Tab and Space changed scrobbling separately.
+- Rust tests drive 201 loopback events per engine without UI refills and restore the checkpoint including paged history. Separate tests exercise 55 events per engine across eight initial queue shapes, offline waiting and rotation, reconnect, ownership checks, favorites, fallback, cancellation, stale events, explicit edits and an additional test engine.
+- Still unverified on a physical Android device are overnight endurance, power and memory measurements, calls and audio focus interruptions. No personal Navidrome, AudioMuse-AI or NaviBeat deployment was available. A process kill or force-stop interrupts audio.
+
+## Home preferences, artwork and queue gestures
+
+- Oxfmt, rustfmt, Oxlint, layer checks, svelte-check and Clippy passed. All 28 TypeScript and 27 Rust tests passed. Shuffle tests cover unseen tracks, duplicate batches, stable order and a rejected request.
+- Built and ran the x86-64 Android debug APK on the API 37 emulator. Checked paging Favorites in both directions, sizing Playlists to two rows and swiping through to the fifth playlist. Vertical scrolling reached Library shuffle. Its final page triggered one further random request without duplicating fixture tracks.
+- Confirmed the artist photo for both absent and unreadable cover art. Turning the option off restored disc icons. Reopening kept the settings, with the enabled Based on card first and generated playlists still available when disabled. An immediate force-stop within a fraction of a second of changing the checkbox lost the last change. A later restart retained it.
+- Swiped left from the options area of an upcoming track and saw the removal and Undo prompt. The playing row stayed in place. Tested desktop playlist paging with the keyboard on a Linux debug build. Physical touch hardware and a live Navidrome library remain untested.
+
+## Settings navigation and player gestures
+
+- Oxfmt, rustfmt, Oxlint, layer checks, svelte-check and Clippy passed. All 28 TypeScript and 27 Rust tests passed. Linux and x86-64 Android debug builds succeeded.
+- On the API 37 emulator, opened all six settings categories. Tapping the collapsed artist text opened Player. Tested upward swipes from the mini-player to Player and from the cover to Queue. A first swipe after restart needed a retry. Repeated the two gestures successfully. Short motion stayed on Player, seeking changed position, horizontal swiping advanced playback and swiping in Lyrics stayed in Lyrics.
+- On Linux, reached Playback from Settings with Tab and Enter, selected Classic and toggled Scrobble plays using the keyboard. Physical Android gestures remain unverified.
+
+## Automatic paging and Now playing
+
+- Oxfmt, rustfmt, Oxlint, layer checks, svelte-check and Clippy passed. All 28 TypeScript and 28 Rust tests passed. Built Linux and Android x86-64 debug versions.
+- On the API 37 emulator, scrolled the large fixture’s 133 artists in list view and 134 albums in the two-column grid to their final entries without tapping Show more.
+- The fixture received Now playing for Slow Motion and then All That Remains with Android asleep. Media3 showed All That Remains. On Linux, disabled Now playing and advanced to All That Remains. Its qualifying scrobble arrived without a live announcement.
+- The Rust loopback test verifies request parameters, suppression while buffering, paused, offline and disabled, duplicate ticks, server rejection and re-enabling sharing. Live Navidrome display and expiration behavior remain unverified.
+
+## Artist date sorting
+
+- Verified Recently added and First added via keyboard on Linux. At 340 pixels wide, switched between a list and a two-column grid. The artist with the first and last album additions stayed first in ascending order and last in descending order.
+- Tests cover saved preferences, artist timestamps, shared credits, track-only artists, missing and malformed dates, and preserving Favorites order. All 29 TypeScript and 28 Rust tests passed along with formatting and lint checks.

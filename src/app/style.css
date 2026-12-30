@@ -394,6 +394,7 @@ nav button {
   width: 19px;
 }
 .player > .scroll {
+  overflow-x: hidden;
   min-height: 0;
   flex: 1;
 }
@@ -1088,7 +1089,6 @@ dialog {
 
 .queue-row {
   position: relative;
-  overflow: hidden;
 }
 .queue-row .rowmain {
   user-select: none;
@@ -1096,15 +1096,15 @@ dialog {
 }
 .remove-hint {
   position: absolute;
-  right: 94px;
+  left: calc(100% + 24px);
   color: var(--dim);
   opacity: 0;
   pointer-events: none;
 }
-.queue-row:has(.dragging) .remove-hint {
+.queue-row.dragging .remove-hint {
   opacity: 1;
 }
-.queue-row:has(.armed) .remove-hint {
+.queue-row.armed .remove-hint {
   color: #ff9288;
 }
 .toast.removal {
@@ -1153,4 +1153,20 @@ dialog {
   .three strong {
     font-size: 13px;
   }
+}
+
+main .setting:has(.meta) {
+  padding: 12px 0;
+}
+main .setting small {
+  white-space: normal;
+  line-height: 1.45;
+}
+main .setting > select,
+main .setting > input {
+  flex: none;
+  margin-left: auto;
+}
+main .setting > select {
+  max-width: 55%;
 }

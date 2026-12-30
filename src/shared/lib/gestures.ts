@@ -79,6 +79,12 @@ export function gesture(actions: Gesture) {
         clearTimeout(timer)
         axis = direction(dx, dy)
         if (!axis || !actions[axis]) return reset()
+        if (
+          axis === "up" &&
+          node.matches(".scroll") &&
+          node.scrollTop + node.clientHeight < node.scrollHeight - 1
+        )
+          return reset()
         if (axis === "down" && (node.closest(".scroll")?.scrollTop || node.scrollTop))
           return reset()
         surface = axis === "down" ? node.closest<HTMLElement>(".player") || node : node

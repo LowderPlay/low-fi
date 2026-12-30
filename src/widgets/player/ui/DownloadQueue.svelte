@@ -25,7 +25,7 @@
     {const failure = $derived(queue.errors.get(song.id))}
     <div class="track">
       <div class="rowmain">
-        <Cover {p} id={song.coverArt} />
+        <Cover {p} item={song} />
         <span class="meta">
           <TrackTitle {p} {song} />
           <small>

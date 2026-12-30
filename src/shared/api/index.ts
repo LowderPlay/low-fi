@@ -9,7 +9,13 @@ export const setQuality = (bitrate: number) =>
   invoke<void>("files", { action: "quality", ids: [], bitrate })
 export const disconnect = (forget: boolean) => invoke<void>("disconnect", { forget })
 
+export const playback = <T>(account: string, command: object) =>
+  invoke<T>("playback", { account, command })
+export type Engine = { id: string; label: string }
 export type Device = {
+  heard?: number
+  run?: number
+  play?: { key: string; id: string; time: number }
   favoriteRevision: number
   playing: boolean
   id?: string
@@ -23,6 +29,8 @@ export type Device = {
 export type NativeTrack = {
   id: string
   songId: string
+  account?: string
+  run: number
   title: string
   artist?: string
   url: string
@@ -33,6 +41,14 @@ export const native = (
   position?: number,
   paused?: boolean,
 ) => invoke<Device>("audio", { action, tracks, position, paused })
+export const historyCommand = (
+  history: { account: string; enabled: boolean } | { account: string; ack: string },
+) => invoke<Device>("audio", { action: "history", history })
+export const scrobble = (account: string, id: string, time: number) =>
+  api<void>("scrobble", { account, id, time }).catch((error) => {
+    if (error?.kind !== "missingTrack") throw error
+    console.warn("Skipping a play for a track removed from the server")
+  })
 export type Account = { base: string; user: string; remember: boolean }
 export type Session = { android: boolean; online: boolean; saved: boolean; key: string }
 export function connect(account: Account, password?: string) {

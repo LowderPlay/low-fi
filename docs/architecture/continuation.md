@@ -1,0 +1,27 @@
+# Track continuation
+
+Both playback paths call the Rust coordinator in `src-tauri/src/continuation/`. A single track, instant mix, album, playlist, Favorites, Downloads, shuffle and manual queue differ in their initial order and source. After that, all use the same refill path.
+
+## Engines
+
+The registry in `engine.rs` supplies stable IDs, labels, refill limits, a seed selector and a pure choice function. Settings reads the registry through the playback command. The device saves the selected ID per account and resolves absent or unknown values to Personalized. Switching cancels discovery and retains committed entries. An additional engine can register a policy without adding branches to either player.
+
+Classic follows the last playable seed, keeps server order, requests 25 matches for an instant mix and otherwise appends up to eight songs at two playable entries ahead. Personalized builds toward five choices one at a time. Each unplayed choice provides transition context for its successor. Positive listening context comes from played songs. Skipping early suppresses that track, and a skip or manual addition can replace uncommitted suggestions. Reordering protects the edited sequence.
+
+Personalized prefers sonic matches, then artist or genre matches, then the wider library. Within a group it combines the predecessor, the three most recently enjoyed songs, the original selection, affinity and freshness. Anchor weight shifts toward recent context over ten listens. Favorites, favorite artists, play counts and owned NaviBeat playlist membership affect affinity. Similarity scores use the [OpenSubsonic response](https://opensubsonic.github.io/docs/endpoints/getsonicsimilartracks/) with a rank fallback. The adapter checks advertised sonic support before trying ordinary Subsonic similarity. Discovery limits parallel seed lookups to two and caches matches in the account session.
+
+NaviBeat membership is refreshed asynchronously. Both listing and detail must match the signed-in owner and carry a valid six-field [NaviBeat marker](https://github.com/nenadjokic/navibeat-mixes#how-clients-can-recognise-these-playlists). The cache key includes the playlist, marker and change timestamp. No external profile or additional login is required.
+
+## Session and synchronization
+
+The player supplies the full ordered queue, known songs, favorites, exclusions and playback preferences. Explicit occurrences keep their keys, even when two songs share an ID. Generated occurrences get new keys. The UI applies pure TypeScript ordering operations, then submits edits with the observed revision and previous upcoming keys. If playback advanced, Rust preserves the native cursor, drops played entries from the edit and merges new suggestions. Discovery checks the revision again before appending.
+
+Rust writes the account checkpoint via temporary file and rename. Once more than 192 history entries accumulate, it moves older groups of 128 to account-local files. A read reconstructs the queue and changes the IndexedDB snapshot by replacement, avoiding duplicate advances. Superseded pages are pruned on replacement or edit. Existing IndexedDB queues remain usable without a checkpoint. Stopping the process requires a manual resume.
+
+## Background playback
+
+The initial handoff includes local media URLs and a playback run ID. Media3 sends transitions, network state, actual listening time, playback intent and errors to the registered track's private loopback endpoint. The adapter rejects browser origins, missing native headers, mismatched tracks, stale runs and repeated event sequences. Rust returns playable occurrences and local URLs. Media3 replaces only a changed upcoming window and retains a bounded history for native Previous. No WebView timer drives this exchange.
+
+The Tauri event loop keeps the account session alive on Android activity destruction. On a new activity request it attaches a new window. Reopening the same account reconnects to the existing session and reads the native cursor. Sign-out stops playback and drops the session. Desktop uses the same coordinator through Tauri while the HTML player is open.
+
+The playback window is independent of audio prefetch. Cache policy and cellular quality apply on every native refresh. Network failure temporarily restricts playback to complete local copies, leaving unreachable requests pending. When discovery stalls near exhaustion, a local fallback can take over. Recency restrictions relax for small libraries. A sole eligible track can repeat with a new occurrence. With no playable track, the service waits and retries while playback is requested. The UI also offers Retry.

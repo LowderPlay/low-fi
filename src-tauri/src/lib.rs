@@ -1,3 +1,4 @@
+mod continuation;
 mod media;
 mod mobile;
 mod server;
@@ -9,6 +10,7 @@ use tauri::{Manager, State};
 
 #[derive(Clone)]
 struct Session {
+    saved: bool,
     server: Option<Server>,
     media: Media,
     key: String,
@@ -59,6 +61,15 @@ async fn connect(
         md5::compute(format!("{}\0{}", base.trim_end_matches('/'), user.trim()))
     );
     let manual = password.is_some();
+    if !manual && cfg!(target_os = "android") {
+        if let Ok(existing) = active(&state) {
+            if existing.key == key {
+                return Ok(
+                    json!({"key":key,"saved":existing.saved,"online":existing.server.is_some(),"android":true}),
+                );
+            }
+        }
+    }
     let pass = if manual || !remember {
         password
     } else {
@@ -86,7 +97,12 @@ async fn connect(
         && server.is_some()
         && (!manual || secret(app.clone(), key.clone(), pass).await.is_ok());
     let result = json!({"key":key,"saved":saved,"online":server.is_some(),"android":cfg!(target_os="android")});
-    *state.lock().unwrap() = Some(Session { server, media, key });
+    *state.lock().unwrap() = Some(Session {
+        server,
+        media,
+        key,
+        saved,
+    });
     Ok(result)
 }
 #[tauri::command]
@@ -107,11 +123,13 @@ async fn disconnect(
 enum ApiError {
     Connection(String),
     Request(String),
+    MissingTrack(String),
 }
 
 impl From<ServerError> for ApiError {
     fn from(error: ServerError) -> Self {
         match error {
+            ServerError::MissingTrack => Self::MissingTrack(error.to_string()),
             ServerError::Connection(_) => Self::Connection(error.to_string()),
             _ => Self::Request(error.to_string()),
         }
@@ -120,12 +138,32 @@ impl From<ServerError> for ApiError {
 
 #[tauri::command]
 async fn api(state: State<'_, Active>, method: String, params: Value) -> Result<Value, ApiError> {
-    let server = active(&state)
-        .map_err(ApiError::Request)?
+    let session = active(&state).map_err(ApiError::Request)?;
+    if method == "scrobble" && params["account"].as_str() != Some(&session.key) {
+        return Err(ApiError::Request("The active account changed.".into()));
+    }
+    let server = session
         .server
         .ok_or_else(|| ApiError::Request("Sign in to refresh your library.".into()))?;
     Ok(server.api(&method, params).await?)
 }
+#[tauri::command]
+async fn playback(
+    state: State<'_, Active>,
+    account: String,
+    command: continuation::Command,
+) -> Result<Value, String> {
+    let session = active(&state)?;
+    if session.key != account {
+        return Err("The active account changed.".into());
+    }
+    session
+        .media
+        .playback()
+        .command(&session.media, command)
+        .await
+}
+
 #[tauri::command]
 async fn files(
     state: State<'_, Active>,
@@ -183,10 +221,34 @@ pub fn run() {
             disconnect,
             api,
             files,
+            playback,
             mobile::audio
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("Unable to start Low-fi")
+        .run(|_app, _event| {
+            #[cfg(target_os = "android")]
+            match _event {
+                tauri::RunEvent::ActivityRequested { activity_id, .. } => {
+                    if let Err(e) = tauri::WebviewWindowBuilder::from_config(
+                        _app,
+                        &_app.config().app.windows[0],
+                    )
+                    .and_then(|builder| builder.activity_id(activity_id).build())
+                    {
+                        eprintln!("WARN restoring player window: {e}");
+                    }
+                }
+                tauri::RunEvent::ExitRequested {
+                    code: None, api, ..
+                } => {
+                    if active(&_app.state::<Active>()).is_ok() {
+                        api.prevent_exit()
+                    }
+                }
+                _ => {}
+            }
+        })
 }
 
 #[cfg(test)]

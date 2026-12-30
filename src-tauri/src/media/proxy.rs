@@ -64,6 +64,7 @@ fn range(value: &str, size: u64) -> Option<(u64, u64)> {
 // requests for registered audio URLs and never expose upstream credentials.
 #[cfg(any(target_os = "android", test))]
 pub(super) async fn favorite(
+    axum::Extension(endpoint): axum::Extension<std::sync::Weak<super::Endpoint>>,
     State(store): State<Arc<Store>>,
     Path(key): Path<String>,
     method: Method,
@@ -85,7 +86,15 @@ pub(super) async fn favorite(
         "unstar"
     };
     match server.api(action, serde_json::json!({"id":item.id})).await {
-        Ok(_) => StatusCode::NO_CONTENT,
+        Ok(_) => {
+            if let Some(media) = endpoint.upgrade() {
+                media
+                    .playback
+                    .favorite(&item.id, method == Method::PUT)
+                    .await;
+            }
+            StatusCode::NO_CONTENT
+        }
         Err(_) => StatusCode::BAD_GATEWAY,
     }
 }
@@ -151,4 +160,34 @@ pub(super) async fn serve(
             source.body(start, end)
         })
         .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response())
+}
+
+#[cfg(any(target_os = "android", test))]
+pub(super) async fn queue(
+    axum::Extension(endpoint): axum::Extension<std::sync::Weak<super::Endpoint>>,
+    State(store): State<Arc<Store>>,
+    Path(key): Path<String>,
+    headers: HeaderMap,
+    axum::Json(event): axum::Json<crate::continuation::Event>,
+) -> Result<axum::Json<serde_json::Value>, StatusCode> {
+    if headers.contains_key(header::ORIGIN)
+        || headers.get("x-lowfi-player").is_none_or(|v| v != "1")
+    {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let item = store
+        .tokens
+        .lock()
+        .unwrap()
+        .get(&key)
+        .cloned()
+        .filter(|item| !item.cover)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let media = super::Media(endpoint.upgrade().ok_or(StatusCode::GONE)?);
+    media
+        .playback()
+        .tick(&media, event, Some(&item.id))
+        .await
+        .map(axum::Json)
+        .map_err(|_| StatusCode::CONFLICT)
 }

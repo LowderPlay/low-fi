@@ -3,7 +3,7 @@
 Made for you includes generated playlists only when the server supplies an owner matching the signed-in username exactly. Apply this check to live and cached results. Admin visibility, public access and a matching title do not establish ownership. Shared playlists remain browsable in Library and Search. The recommendation based on the listener’s track is independent of playlist ownership.
 
 
-Research checked 30 December 2026 against published documentation. These are proposed behaviors. Compatibility with deployed servers still needs testing.
+See [track continuation](continuation.md) for the implemented playback engines. The discovery proposals below are based on published documentation checked 30 December 2026. Compatibility with deployed servers still needs testing.
 
 Home should work before the first recommendation arrives. Restore this account’s local queue, favorites and pinned playlists immediately. Refresh each section independently. Give one short reason for a suggestion, such as “Because you played Portishead”. When there is no history, show recently added albums and a library shuffle.
 

@@ -17,14 +17,27 @@ export function credits(item: Credited): Credit[] {
 }
 
 export function artistCatalog(tracks: Song[], albums: Item[], index: Item[]) {
-  const names = new Map<string, Item>()
+  const artists = new Map<string, Item>()
   for (const item of [...tracks, ...albums]) {
-    for (const artist of credits(item)) {
-      if (artist.id && !names.has(artist.id))
-        names.set(artist.id, { ...artist, coverArt: item.coverArt })
+    const date = Date.parse(item.created || "")
+    for (const credit of credits(item)) {
+      if (!credit.id) continue
+      const artist = artists.get(credit.id) ?? { ...credit, coverArt: item.coverArt }
+      if (Number.isFinite(date) && (!artist.created || date < Date.parse(artist.created)))
+        artist.created = item.created
+      artists.set(credit.id, artist)
     }
   }
-  return unique([...names.values(), ...index])
+  for (const artist of index) {
+    const first = artists.get(artist.id)?.created
+    artists.set(
+      artist.id,
+      first && !Number.isFinite(Date.parse(artist.created || ""))
+        ? { ...artist, created: first }
+        : artist,
+    )
+  }
+  return [...artists.values()]
 }
 
 export function localArtist(item: Item, tracks: Song[], albums: Item[]): List {

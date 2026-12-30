@@ -1,4 +1,4 @@
-import { dateKey, type Item, type Song } from "../../entities/music"
+import { unique, dateKey, type Item, type Song } from "../../entities/music"
 
 const names = ["Name A–Z", "Name Z–A"] as const
 const tracks = [
@@ -11,7 +11,7 @@ const tracks = [
 ] as const
 export const sorting = {
   Albums: ["Newest first", "Oldest first", ...names, "Artist", "Most tracks"],
-  Artists: [...names, "Most albums"],
+  Artists: [...names, "Recently added", "First added", "Most albums"],
   Playlists: [...names, "Recently updated", "Most tracks", "Longest first"],
   Downloads: tracks,
   Favorites: ["Recently added", ...tracks],
@@ -44,7 +44,7 @@ function numeric(a: number, b: number, ascending = false) {
 export function sorted<T extends Item | Song>(items: T[], sort: string): T[] {
   const title = (i: T) => ("name" in i ? i.name : i.title)
   const byName = (a: T, b: T) => collator.compare(title(a), title(b))
-  if (sort === "Recently added") return items
+  if (sort === "Recently added" && items.length && "title" in items[0]) return items
   return [...items].sort((a, b) => {
     switch (sort) {
       case "Name Z–A":
@@ -61,6 +61,15 @@ export function sorted<T extends Item | Song>(items: T[], sort: string): T[] {
         case "Newest first":
         case "Oldest first":
           return numeric(dateKey(a), dateKey(b), sort === "Oldest first")
+        case "Recently added":
+        case "First added":
+          return (
+            numeric(
+              Date.parse(a.created || ""),
+              Date.parse(b.created || ""),
+              sort === "First added",
+            ) || byName(a, b)
+          )
         case "Most tracks":
           return (b.songCount || 0) - (a.songCount || 0)
         case "Most albums":
@@ -88,4 +97,10 @@ export async function albumCatalog(load: (offset: number) => Promise<Item[]>, si
     if (before === albums.size) throw new Error("Server repeated the same album page.")
     offset += batch.length
   }
+}
+
+export async function extendShuffle(songs: Song[], fetchSongs: () => Promise<Song[]>) {
+  const seen = new Set(songs.map((song) => song.id))
+  const batch = unique(await fetchSongs()).filter((song) => !seen.has(song.id))
+  return batch.length ? [...songs, ...batch] : songs
 }

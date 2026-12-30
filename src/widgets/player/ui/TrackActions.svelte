@@ -24,7 +24,7 @@
 </script>
 
 <div class="track sheet-heading">
-  <Cover {p} id={s.coverArt} /><span class="meta">
+  <Cover {p} item={s} /><span class="meta">
     <TrackTitle {p} song={s} />{@render byline(s, true)}
   </span><button class="icon" aria-label="Close" onclick={closeMenu}>
     <X />

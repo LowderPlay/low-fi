@@ -34,6 +34,8 @@ pub enum ServerError {
     Address(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("{RESPONSE}")]
     Decode(#[from] serde_json::Error),
+    #[error("This track is no longer available.")]
+    MissingTrack,
     #[error("{0}")]
     Message(&'static str),
 }
@@ -123,6 +125,12 @@ impl Server {
         }
     }
 
+    pub async fn now_playing(&self, id: &str) -> Result<(), ServerError> {
+        self.call("scrobble", json!({"id":id, "submission":false}))
+            .await?;
+        Ok(())
+    }
+
     pub fn cover(&self, id: &str) -> RequestBuilder {
         self.request("getCoverArt")
             .query(&[("id", id), ("size", "512")])
@@ -158,6 +166,7 @@ impl Server {
                 Some(40) => AUTH,
                 Some(41) => "This server does not support token authentication.",
                 Some(50) => "Your account cannot access this item.",
+                Some(70) if method == "scrobble" => return Err(ServerError::MissingTrack),
                 Some(70) => "This item is no longer available.",
                 _ => "The server could not complete this request.",
             }
@@ -326,7 +335,11 @@ impl Server {
         Ok(detail)
     }
 
-    async fn mix(&self, id: &str, artist: Option<&str>) -> Result<Value, ServerError> {
+    pub async fn matches(
+        &self,
+        id: &str,
+        artist: Option<&str>,
+    ) -> Result<Vec<(Value, Option<f64>)>, ServerError> {
         let features = self.features().await?;
         if features
             .extensions
@@ -341,11 +354,18 @@ impl Server {
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .filter_map(|item| item.get("entry"))
-                    .filter(|song| song["id"].as_str().is_some_and(|s| s != id))
+                    .filter_map(|item| {
+                        Some((
+                            item.get("entry")?.clone(),
+                            item["similarity"]
+                                .as_f64()
+                                .filter(|n| (0.0..=1.0).contains(n)),
+                        ))
+                    })
+                    .filter(|(song, _)| song["id"].as_str().is_some_and(|s| s != id))
                     .collect();
                 if !songs.is_empty() {
-                    return Ok(json!({"songs":songs}));
+                    return Ok(songs);
                 }
             }
         }
@@ -363,7 +383,11 @@ impl Server {
             .flatten()
             .filter(|song| song["id"].as_str().is_some_and(|s| s != id))
             .collect();
-        Ok(json!({"songs":songs}))
+        Ok(songs.into_iter().map(|s| (s.clone(), None)).collect())
+    }
+
+    pub fn username(&self) -> &str {
+        &self.username
     }
 
     async fn lyrics(&self, id: &str, params: &Value) -> Result<Value, ServerError> {
@@ -409,6 +433,17 @@ impl Server {
         };
         match method {
             "home" => self.home().await,
+            "scrobble" => {
+                let time = params["time"]
+                    .as_i64()
+                    .filter(|t| *t > 0)
+                    .ok_or("Invalid play time.")?;
+                self.call(
+                    "scrobble",
+                    json!({"id":id()?, "time":time, "submission":true}),
+                )
+                .await
+            }
             "libraryAlbums" => {
                 let offset = params["offset"].as_u64().unwrap_or_default();
                 let mut data = self
@@ -439,8 +474,13 @@ impl Server {
             }
             "getAlbum" => self.album(id()?).await,
             "mix" => {
-                self.mix(id()?, params["artistId"].as_str().filter(|s| !s.is_empty()))
-                    .await
+                let songs: Vec<_> = self
+                    .matches(id()?, params["artistId"].as_str().filter(|s| !s.is_empty()))
+                    .await?
+                    .into_iter()
+                    .map(|(song, _)| song)
+                    .collect();
+                Ok(json!({"songs":songs}))
             }
             "lyrics" => self.lyrics(id()?, &params).await,
             "ping"

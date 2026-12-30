@@ -7,12 +7,32 @@ Low-fi uses Feature-Sliced Design under `src/`. A slice groups code for one capa
 | `app` | Mount Svelte and load global styles and fonts. |
 | `pages/listening` | Compose the adaptive shell, navigation, sign-in, library views and settings. |
 | `widgets/player` | Coordinate playback, persistence, the mini-player, lyrics, controls and queue views. |
-| `features` | Implement independent actions in `browse`, `queue` and `downloads`. |
+| `features` | Implement independent actions in `browse`, `queue`, `scrobbling` and `downloads`. |
 | `entities/music` | Define songs, collections, credits, lyrics and library rules. |
 | `shared` | Expose Tauri commands through `api` and reusable utilities through `lib/gestures` and `lib/theme`. |
 
 Use `index.ts` as the public API of each slice. Split larger slices into `model/` and `ui/` as needed. App and Shared organize code by purpose without slices.
 
-The player supplies the state and callbacks required by downloads. Downloads never imports the player. Queue operations use music data alone and run in Node without Svelte, IndexedDB or Tauri.
+The player supplies the state and callbacks required by downloads. Downloads never imports the player. Queue edits use music data alone and run in Node without Svelte, IndexedDB or Tauri. The player submits those edits to the [Rust continuation coordinator](continuation.md) and reads revised snapshots. The Android service owns background advancement.
 
 `pnpm lint` checks relative imports in TypeScript and Svelte scripts for upward dependencies, sibling slices and private paths. See [playback and storage](playback.md) for native ownership.
+
+## Settings and player gestures
+
+The listening page uses the same navigation history for settings categories and library views. Streaming and download menus share the bitrate selector. Streaming changes apply through the player, while permanent downloads use the account’s download plan. The mini-player metadata is one button. On narrow screens the expanded Player handles upward swipes once its content has reached the bottom. Lyrics and queue rows retain their own scrolling and gestures.
+
+## Artist sorting
+
+Date sorting in Artists also requests the full album catalog through the existing library loader. Prefer the artist index’s valid `created` timestamp. Otherwise use the earliest valid `created` across locally known tracks and albums credited to that artist ID. A cached or partial catalog can only approximate the first addition. Equal or unknown dates sort by name.
+
+## Long lists
+
+Library categories, Favorites, Downloads and search results render in batches of 60. An intersection observer rooted at the browsing pane loads the next batch within 300 pixels of the bottom. The same button works manually without observer support. Each category keeps its limit when returning from detail pages. Search resets its limit on query or filter changes. Paging uses the available sorted results and preserves the full selection for queue and download actions. Server search limits and album catalog fetching are independent of rendering.
+
+## Home and artwork
+
+The listening page persists Home and artwork preferences with the other device settings. Turning off Based on current track stops Home mix requests and invalidates pending responses. Playback continuation and server playlists are independent.
+
+HomeRows uses horizontal scroll snapping and mounts the current page and its neighbors. Track selection uses the absolute index in the full section. Favorites and playlists come from the account snapshot. Entering the last Library shuffle page online requests another random batch. Append unseen IDs only if the original list is still current. A failed request leaves existing pages usable.
+
+Cover tries the supplied artwork, then the artist index cover ID for the credited artist when enabled. Both paths use the existing Rust cover proxy and cache. Avoid retrying identical IDs. Queue rows own the left swipe, excluding the drag handle, and remove by occurrence key.

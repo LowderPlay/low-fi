@@ -28,6 +28,7 @@ export type Item = {
   duration?: number
 }
 export type Song = {
+  created?: string
   artists?: Credit[]
   genre?: string
   year?: number

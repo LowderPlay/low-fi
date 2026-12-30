@@ -1,6 +1,6 @@
-import { unique, type Song, type List, type Status } from "../../entities/music"
+import type { Song, List, Status } from "../../entities/music"
 
-export type Entry = { key: string; song: Song; autoplay?: true }
+export type Entry = { key: string; song: Song; autoplay?: true; suggested?: true }
 export type Queue = {
   past: Entry[]
   now?: Entry
@@ -77,9 +77,6 @@ export function move<T>(a: T[], from: number, to: number) {
 export function playable(entries: Entry[], online: boolean, status: Status) {
   return entries.filter((e) => online || status[e.song.id])
 }
-export function upcoming(entries: Entry[], status: Status, count: number) {
-  return [...new Set(entries.map((e) => e.song.id).filter((id) => !status[id]))].slice(0, count)
-}
 export function shuffle<T>(input: T[]) {
   const a = input.slice()
   for (let n = a.length - 1; n > 0; n--) {
@@ -92,41 +89,6 @@ export function shuffle<T>(input: T[]) {
 // Generated entries stay behind explicit requests, including duplicate occurrences.
 export function enqueue(next: Entry[], item: Entry, first: boolean) {
   let index = first ? 0 : next.length
-  while (index && next[index - 1].autoplay) index--
+  while (index && (next[index - 1].autoplay || next[index - 1].suggested)) index--
   return [...next.slice(0, index), item, ...next.slice(index)]
-}
-
-export function continuation(
-  queue: Queue,
-  candidates: Song[],
-  online: boolean,
-  status: Status,
-  excluded: ReadonlySet<string> = new Set(),
-) {
-  if (!queue.now) return []
-  const current = queue.now.song
-  const allowed = (s: Song) => (online || status[s.id]) && !excluded.has(s.id)
-  const taken = new Set(queue.next.map((e) => e.song.id))
-  taken.add(current.id)
-  const recent = new Set(queue.past.slice(-30).map((e) => e.song.id))
-  const choices = unique([...candidates, ...queue.past.map((e) => e.song)]).filter(
-    (s) => s.id && s.title && allowed(s) && !taken.has(s.id),
-  )
-  const fresh = choices.filter((s) => !recent.has(s.id))
-  if (fresh.length) return fresh.slice(0, 8)
-  if (queue.next.some((e) => allowed(e.song))) return []
-  if (choices.length) return choices.slice(0, 8)
-  return allowed(current) ? [current] : []
-}
-
-// Media3 can advance several times while the WebView sleeps. Only entries
-// submitted to the native queue can have played during that interval.
-export function followNative(queue: Queue, submitted: string[], key: string) {
-  const index = submitted.indexOf(key)
-  if (index < 0) return advance(queue, key)
-  const remaining = new Set(queue.next.map((e) => e.key))
-  return submitted
-    .slice(0, index + 1)
-    .filter((k) => remaining.has(k))
-    .reduce(advance, queue)
 }

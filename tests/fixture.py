@@ -6,10 +6,12 @@ import hmac
 import json
 import re
 import subprocess
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+DURATION = 1 if "--fast" in sys.argv else 20
 CATALOG = [
     ("Slow Motion", "Lumi", 15),
     ("All That Remains", "North Parade", 6),
@@ -56,7 +58,8 @@ def song(index):
     return dict(
         id=f"s{index}", title=title, artist=artist, artistId=f"r{artist_index}",
         album=name, albumId=f"a{album}", track=tracks.index(index) + 1,
-        coverArt=str(cover), duration=20, year=year, genre=genre, suffix="mp3", contentType="audio/mpeg",
+        **({} if index == 0 else {"coverArt": "missing" if index == 1 else str(cover)}),
+        duration=DURATION, year=year, genre=genre, suffix="mp3", contentType="audio/mpeg",
         bitRate=96, type="music", isDir=False, isVideo=False,
         **({"starred": STAR_TIME} if f"s{index}" in STARRED else {}),
     )
@@ -67,18 +70,27 @@ def metadata(method, key, query):
     albums, artists, playlists = [], [], []
     for i, (name, artist_id, cover, year, genre, ids) in enumerate(ALBUMS):
         albums.append(dict(id=f"a{i}", name=name, artist=CATALOG[artist_id][1], artistId=f"r{artist_id}",
-                           songCount=len(ids), duration=len(ids) * 20, coverArt=str(cover),
-                           genre=genre, year=year))
+                           songCount=len(ids), duration=len(ids) * DURATION, coverArt=str(cover),
+                           genre=genre, year=year, created=f"2025-01-{i+1:02}T00:00:00Z"))
     for i, (_, artist, cover) in enumerate(CATALOG[:8]):
         count = sum(a["artistId"] == f"r{i}" for a in albums)
         artists.append(dict(id=f"r{i}", name=artist, albumCount=count, coverArt=str(cover)))
+    if "--large" in sys.argv:
+        for i in range(1, 126):
+            artists.append(dict(id=f"extra{i}", name=f"Test Artist {i:03}", albumCount=1))
+            albums.append(dict(id=f"extra-album{i}", name=f"Test Album {i:03}", artistId=f"extra{i}",
+                               artist=f"Test Artist {i:03}", songCount=1, year=2020))
     for i, (name, cover, ids) in enumerate(MIXES):
         playlists.append(dict(
             id=f"p{i}", name=name, owner="other" if i == 1 else "demo", coverArt=str(cover),
-            duration=len(ids) * 20, songCount=len(ids),
+            duration=len(ids) * DURATION, songCount=len(ids),
             comment=f"nb1:timeofday:morning:2026-07-28:affinity:{len(ids)}" if i else "",
         ))
     tracks = [s for s in songs if s["id"] != key]
+    if method == "scrobble" and query.get("submission") == "false" and "time" not in query:
+        return {}
+    if method == "scrobble" and query.get("submission") == "true" and int(query["time"]) > 0:
+        return {}
     if method == "ping":
         return {}
     if method == "getOpenSubsonicExtensions":
@@ -183,7 +195,8 @@ class Fixture(BaseHTTPRequestHandler):
         if not ok:
             data.update(status="failed", error={"code": 40})
         else:
-            print(method, key if re.fullmatch(r"s[0-9]{1,2}", key) else "", flush=True)
+            label = "nowPlaying" if method == "scrobble" and q.get("submission") == "false" else method
+            print(label, key if re.fullmatch(r"s[0-9]{1,2}", key) else "", flush=True)
             try:
                 if method in ("stream", "download") and key in self.server.ids:
                     print("kbps", int(q.get("maxBitRate", "0")), flush=True)
@@ -199,13 +212,15 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if "--fast" in sys.argv:
+        MIXES[0] = ("Roadside", 5, list(range(len(CATALOG))) * 3)
     mockup = Path(__file__).resolve().parents[1] / "docs/design/mockups.html"
     art = re.findall(r"\.p(\d+)\{background-image:url\(data:image/jpeg;base64,([A-Za-z0-9+/=]+)", mockup.read_text())
     with ThreadingHTTPServer(("127.0.0.1", 4853), Fixture) as server:
         server.art = {key: base64.b64decode(raw) for key, raw in art}
         server.ids = {f"s{i}" for i in range(len(CATALOG))}
         server.tone = subprocess.check_output([
-            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=20",
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=frequency=440:duration={DURATION}",
             "-af", "volume=0.1", "-codec:a", "libmp3lame", "-b:a", "96k", "-f", "mp3", "-",
         ])
         try:

@@ -22,12 +22,14 @@ pub async fn audio(
     tracks: Option<Vec<Value>>,
     position: Option<f64>,
     paused: Option<bool>,
+    history: Option<Value>,
 ) -> Result<Value, String> {
     #[cfg(target_os = "android")]
     {
         use tauri::Manager;
         let payload = serde_json::json!({
             "action": action,
+            "history": history,
             "tracks": tracks.unwrap_or_default(),
             "position": position.unwrap_or_default(),
             "paused": paused.unwrap_or_default(),
@@ -40,7 +42,7 @@ pub async fn audio(
     }
     #[cfg(not(target_os = "android"))]
     {
-        let _ = (app, action, tracks, position, paused);
+        let _ = (app, action, tracks, position, paused, history);
         Err("Native playback is only available on Android.".into())
     }
 }

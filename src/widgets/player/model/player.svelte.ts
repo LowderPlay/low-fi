@@ -1,3 +1,4 @@
+import { DesktopPlays, Scrobbler } from "../../../features/scrobbling"
 import { Downloads } from "../../../features/downloads"
 import { get, set } from "idb-keyval"
 import {
@@ -7,14 +8,16 @@ import {
   disconnect,
   setQuality,
   files,
+  playback,
+  type Engine,
   native,
+  historyCommand,
+  scrobble,
   type Account,
   type Session,
 } from "../../../shared/api"
 import {
   empty,
-  continuation,
-  followNative,
   enqueue,
   entry,
   advance,
@@ -22,7 +25,6 @@ import {
   removeEntry,
   move,
   playable,
-  upcoming,
   shuffle,
   type Entry,
   type Queue,
@@ -40,6 +42,11 @@ import {
 const defaults = {
   accent: "#ff9367",
   adaptive: true,
+  artistFallback: true,
+  basedOn: true,
+  favoriteRows: 0,
+  playlistRows: 4,
+  shuffleRows: 8,
   limit: 512,
   mobile: 2,
   cellularRate: 128,
@@ -75,15 +82,55 @@ export class Player {
   loaded = ""
   generation = 0
   pending = false
-  private serial = 0
+  engines = $state.raw<Engine[]>([])
+  engine = $state("")
+  private revision = 0
+  private run = 0
+  private sequence = 0
+  private nextTick = 0
+  private edits = Promise.resolve()
+  private syncing = 0
+  waiting = $state<"ended" | "failed">()
+  private heard = 0
   private polling = false
   private refreshing = false
   private failed = new Set<string>()
   private covers = new Map<string, Promise<string>>()
+  nowPlaying = $state(false)
+  scrobbling = $state(true)
+  private desktopPlays?: DesktopPlays
+  private scrobbler?: Scrobbler
+
+  async setScrobbling(enabled: boolean) {
+    const session = this.session
+    if (!session) return
+    const account = session.key
+    this.scrobbler?.close()
+    this.scrobbler = undefined
+    this.scrobbling = enabled
+    localStorage.setItem(account + ":scrobbling", String(enabled))
+    const desktop = session.android ? undefined : new DesktopPlays(account, localStorage)
+    this.desktopPlays = undefined
+    if (!enabled) desktop?.clear()
+    if (session.android) await historyCommand({ account, enabled })
+    if (!enabled || this.session !== session || !this.scrobbling) return
+    this.desktopPlays = desktop
+    this.scrobbler = new Scrobbler(
+      ({ id, time }) => scrobble(account, id, time),
+      async (key) => {
+        if (desktop) desktop.acknowledge(key)
+        else await historyCommand({ account, ack: key })
+      },
+    )
+  }
+
   constructor() {
     this.audio.onended = () => this.end()
     this.audio.ontimeupdate = () => {
       if (!this.pending) this.seconds = this.audio.currentTime
+      if (this.loaded && this.desktopPlays) {
+        this.desktopPlays.progress(this.audio.duration, this.audio.played)
+      }
     }
     this.audio.ondurationchange = () => {
       const duration = this.audio.duration
@@ -93,9 +140,11 @@ export class Player {
       if (this.loaded) this.failedTrack()
     }
     this.audio.onplaying = () => {
+      this.nextTick = 0
       this.playing = true
     }
     this.audio.onpause = () => {
+      this.nextTick = 0
       this.playing = false
     }
   }
@@ -132,6 +181,16 @@ export class Player {
     }
     this.downloads = undefined
     this.session = session
+    this.revision = 0
+    this.run = 0
+    this.waiting = undefined
+    this.failed.clear()
+    this.removed.clear()
+    const share =
+      localStorage.getItem(session.key + ":nowPlaying") ??
+      localStorage.getItem(session.key + ":scrobbling")
+    await this.configure(localStorage.getItem(session.key + ":engine") || "", share !== "false")
+    await this.setScrobbling(localStorage.getItem(session.key + ":scrobbling") !== "false")
     if (password && a.remember && !session.saved)
       this.tell("Could not save your password. Sign in again next time.")
     localStorage.setItem("account", JSON.stringify(a))
@@ -144,12 +203,22 @@ export class Player {
       this.catalog = data.catalog
       this.lists = data.lists
     }
-    const saved = await get<{ queue: Queue; seconds: number }>(session.key + ":queue")
+    const saved = await get<{ queue: Queue; seconds: number; revision?: number }>(
+      session.key + ":queue",
+    )
     if (saved) {
       this.queue = saved.queue
       this.seconds = saved.seconds
       this.duration = this.song?.duration || 0
     }
+    await this.snapshot(true)
+    if (
+      saved?.revision === this.revision &&
+      !session.android &&
+      saved?.queue.now?.key === this.queue.now?.key
+    )
+      this.seconds = saved.seconds
+    void this.library()
     await files("limit", [], this.settings.limit)
     await this.check()
     this.cellular = session.android
@@ -170,6 +239,7 @@ export class Player {
     }
   }
   async logout() {
+    this.scrobbler?.close()
     if (this.session?.android) await native("stop")
     this.audio.pause()
     await this.saveQueue()
@@ -179,13 +249,22 @@ export class Player {
   }
   saveQueue() {
     if (this.session)
-      return set(this.session.key + ":queue", { queue: this.queue, seconds: this.seconds })
+      return set(this.session.key + ":queue", {
+        queue: this.queue,
+        seconds: this.seconds,
+        revision: this.revision,
+      })
   }
   saveCatalog() {
     if (this.session)
       return set(this.session.key, { home: this.home, catalog: this.catalog, lists: this.lists })
   }
-  remember(tracks: Song[]) {
+  remember(tracks: Song[], sync = true) {
+    if (sync && this.session && tracks.length) {
+      void playback(this.session.key, { action: "remember", songs: tracks }).catch((error) =>
+        console.warn("Could not update known songs", error),
+      )
+    }
     this.catalog = unique([...this.catalog, ...tracks])
     void this.saveCatalog()
   }
@@ -195,7 +274,8 @@ export class Player {
     try {
       const h = await api<Partial<Home>>("home")
       this.home = { ...this.home, ...h }
-      this.remember([...this.home.favorites, ...this.home.songs])
+      this.remember([...this.home.favorites, ...this.home.songs], false)
+      void this.library()
       this.network(true)
     } catch (e) {
       this.network(false)
@@ -209,8 +289,7 @@ export class Player {
     const up = on && !!this.session?.online
     if (this.online === up) return
     this.online = up
-    this.lastSeed = ""
-    this.updateUpcoming()
+    this.wake()
     if (up) {
       this.downloads?.retry()
       this.covers.clear()
@@ -228,8 +307,16 @@ export class Player {
     const status = await files<Status>("status", ids)
     if (JSON.stringify(status) !== JSON.stringify(this.status)) {
       this.status = status
-      if (!this.online) this.updateUpcoming()
+      if (!this.online) this.wake()
     }
+  }
+  private portraits = $derived(
+    new Map(this.home.artists?.map((artist) => [artist.id, artist.coverArt])),
+  )
+  portrait(item: Pick<Song, "artistId" | "artists">) {
+    if (!this.settings.artistFallback) return
+    const id = item.artistId || item.artists?.[0]?.id
+    return id ? this.portraits.get(id) : undefined
   }
   cover(id: string) {
     if (!this.covers.has(id))
@@ -263,7 +350,8 @@ export class Player {
         ...this.home,
         favorites: liked ? old.filter((s) => s.id !== song.id) : [song, ...old],
       }
-      this.remember([song])
+      this.remember([song], false)
+      void this.library()
       if (liked && this.downloads)
         this.downloads.plan.excluded = this.downloads.plan.excluded.filter((id) => id !== song.id)
     } catch (e) {
@@ -290,90 +378,115 @@ export class Player {
     }
   }
   private removed = new Set<string>()
-  private filling = false
-  private lastSeed = ""
-  private nativeOrder: string[] = []
-
-  private append(songs: Song[]) {
-    const next = songs.map((song) => ({ ...entry(song), autoplay: true as const }))
-    this.queue = { ...this.queue, next: [...this.queue.next, ...next] }
-    this.remember(songs)
-  }
-
-  private async fill() {
+  async configure(engine = this.engine, nowPlaying = this.nowPlaying) {
     const session = this.session
-    const queue = this.queue
-    const online = this.online
-    if (!session || !this.loaded || !this.playing || this.filling || this.failed.size) return
-    const ready = this.ready
-    if (ready.length > 2) return
-    const seed = ready.at(-1) || queue.now
-    if (!seed || this.lastSeed === seed.key) return
-    this.filling = true
-    this.lastSeed = seed.key
-    const stale = () =>
-      this.session !== session ||
-      this.online !== online ||
-      this.ready.length > 2 ||
-      (this.ready.at(-1) || this.queue.now)?.key !== seed.key
-    let committed = false
+    if (!session) return
+    const { engines, selected } = await playback<{ engines: Engine[]; selected: string }>(
+      session.key,
+      { action: "configure", options: { ...this.settings, engine, nowPlaying } },
+    )
+    if (this.session !== session) return
+    this.engines = engines
+    this.engine = selected
+    this.nowPlaying = nowPlaying
+    localStorage.setItem(session.key + ":nowPlaying", String(nowPlaying))
+    localStorage.setItem(session.key + ":engine", selected)
+    this.wake()
+  }
+  private async library() {
+    if (!this.session) return
     try {
-      let mix: Song[] = []
-      if (online) {
-        const { id, artistId } = seed.song
-        const response = await api<{ songs: Song[] }>("mix", { id, artistId }).catch(
-          () => undefined,
-        )
-        mix = response?.songs || []
-        const blocked = new Set([
-          this.song?.id,
-          ...this.queue.next.map((e) => e.song.id),
-          ...this.removed,
-        ])
-        if (!stale() && this.loaded && !mix.some((s) => !blocked.has(s.id))) {
-          const random = await api<{ randomSongs?: { song?: Song[] } }>("getRandomSongs").catch(
-            () => undefined,
-          )
-          mix = random?.randomSongs?.song || []
-        }
-      }
-      if (stale() || this.failed.size || !this.loaded || !this.playing) {
-        this.lastSeed = ""
-        return
-      }
-      // A reorder or insertion during discovery belongs to the listener.
-      // Select against the latest snapshot and append behind those edits.
-      const songs = continuation(
-        this.queue,
-        [...mix, ...shuffle(this.catalog)],
-        online,
-        this.status,
-        this.removed,
-      )
-      if (!songs.length) return
-      committed = true
-      const source = this.queue.source
-      if (
-        source?.kind === "Mix" &&
-        source.id === "instant:" + seed.song.id &&
-        !seed.autoplay &&
-        !this.queue.next.length
-      ) {
-        const list = instantMix(seed.song, mix.length ? mix : songs)
-        const tail = list.tracks.slice(1).filter((song) => !this.removed.has(song.id))
-        if (tail.length) {
-          this.lists = {
-            ...this.lists,
-            ["Mix:" + list.id]: { ...list, tracks: [seed.song, ...tail] },
-          }
-          this.queue = { ...this.queue, next: tail.map(entry) }
-          this.remember(tail)
-        } else this.append(songs)
-      } else this.append(songs)
-      this.updateUpcoming()
-    } finally {
-      this.filling = false
-      if (!committed && stale()) void this.fill()
+      await playback(this.session.key, {
+        action: "library",
+        catalog: this.catalog,
+        favorites: this.home.favorites,
+        playlists: this.home.playlists,
+      })
+    } catch (error) {
+      console.warn("Could not update continuation library", error)
+    }
+  }
+  private wake() {
+    this.nextTick = 0
+    if (this.session?.android && this.loaded) void native("refresh").catch((e) => this.tell(e))
+  }
+  private async snapshot(restore = false) {
+    const session = this.session
+    if (!session || this.syncing || this.pending) return
+    const queue = this.queue
+    const saved = await playback<{
+      queue: Queue
+      seconds: number
+      revision: number
+      removed: string[]
+    } | null>(session.key, { action: "read", revision: this.revision })
+    if (!saved || this.session !== session || this.queue !== queue || this.pending || this.syncing)
+      return
+    this.revision = saved.revision
+    this.removed = new Set(saved.removed)
+    this.queue = saved.queue
+    if (restore) {
+      this.seconds = saved.seconds
+      this.duration = this.song?.duration || 0
+    }
+    const source = this.queue.source
+    if (source?.kind === "Mix" && source.id.startsWith("instant:") && this.queue.now) {
+      const tracks = [...this.queue.past, this.queue.now, ...this.queue.next]
+        .filter((e) => !e.autoplay)
+        .map((e) => e.song)
+      const list = instantMix(tracks[0], tracks.slice(1))
+      this.lists = { ...this.lists, ["Mix:" + list.id]: list }
+    }
+    const suggested = [
+      ...this.queue.past.slice(-30),
+      ...(this.queue.now ? [this.queue.now] : []),
+      ...this.queue.next,
+    ]
+      .filter((e) => e.suggested)
+      .map((e) => e.song)
+    if (suggested.length) this.remember(suggested, false)
+    await this.saveQueue()
+  }
+  private async desktopTick() {
+    if (
+      !this.session ||
+      !this.loaded ||
+      this.pending ||
+      this.syncing ||
+      Date.now() < this.nextTick ||
+      (!this.playing && !this.waiting && this.nextTick !== 0)
+    )
+      return
+    const run = this.run
+    const playing = this.playing || !!this.waiting
+    const result = await playback<{ more: boolean; tracks: { id: string }[]; retry: boolean }>(
+      this.session.key,
+      {
+        action: "tick",
+        event: {
+          run,
+          key: this.loaded,
+          sequence: ++this.sequence,
+          seconds: this.seconds,
+          heard: 0,
+          skip: false,
+          online: this.online,
+          cellular: false,
+          playing,
+          audible:
+            this.playing && !this.waiting && !this.audio.paused && this.audio.readyState >= 3,
+          failed: this.waiting === "failed",
+        },
+      },
+    )
+    if (run !== this.run || this.pending) return
+    if (playing === (this.playing || !!this.waiting))
+      this.nextTick = Date.now() + (result.more ? 0 : this.waiting ? 3000 : 10000)
+    await this.snapshot()
+    if (this.waiting && !this.pending && this.run === run) {
+      const next = this.queue.next.find((e) => e.key === result.tracks[0]?.id)
+      if (next) this.jump(next, false)
+      else if (result.retry) void this.load(this.seconds)
     }
   }
   get ready() {
@@ -382,17 +495,11 @@ export class Player {
   async applyQuality() {
     const bitrate = this.cellular ? this.settings.cellularRate : this.settings.wifiRate
     await setQuality(bitrate)
+    await this.configure()
   }
   async applyLimit() {
     await files("limit", [], this.settings.limit)
     await this.check()
-  }
-  prefetch() {
-    const count = this.session?.android && this.cellular ? this.settings.mobile : 2
-    void files(
-      "prefetch",
-      this.online && this.playing ? upcoming(this.queue.next, this.status, count) : [],
-    )
   }
   async sources(entries: Entry[]) {
     const urls = await files<string[]>(
@@ -402,31 +509,44 @@ export class Player {
     return entries.map(({ song, key }, i) => ({
       id: key,
       songId: song.id,
+      account: this.session?.key,
+      run: this.run,
       title: song.title,
       artist: song.artist || "",
       url: urls[i],
     }))
   }
-  updateUpcoming() {
+  private edit(queue: Queue) {
+    const session = this.session
+    const before = this.queue.next.map((e) => e.key)
+    this.queue = queue
     void this.saveQueue()
-    if (!this.loaded) return
-    this.prefetch()
-    void this.fill()
-    if (this.session?.android) {
-      const serial = ++this.serial
-      void this.sources(this.ready.slice(0, 40))
-        .then((items) => {
-          if (serial === this.serial && !this.pending) {
-            this.nativeOrder = items.map((i) => i.id)
-            return native("upcoming", items)
-          }
+    if (!session || !queue.now || (!this.revision && !this.loaded && !this.pending)) return
+    const removed = [...this.removed]
+    const generation = this.generation
+    this.syncing++
+    this.edits = this.edits
+      .then(async () => {
+        if (session !== this.session || generation !== this.generation) return
+        await playback(session.key, {
+          action: "edit",
+          queue,
+          removed,
+          before,
+          revision: this.revision,
         })
-        .catch((e) => this.tell(e))
-    }
+        this.wake()
+      })
+      .catch((e) => this.tell(e))
+      .finally(() => {
+        this.syncing--
+      })
   }
   reorder(from: number, to: number) {
-    this.queue = { ...this.queue, next: move(this.queue.next, from, to) }
-    this.updateUpcoming()
+    const next = move(this.queue.next, from, to).map((e) =>
+      e.suggested || e.autoplay ? { ...e, suggested: undefined, autoplay: undefined } : e,
+    )
+    this.edit({ ...this.queue, next })
   }
   remove(key: string) {
     const change = removeEntry(this.queue, key)
@@ -434,14 +554,12 @@ export class Player {
     const id = change.removed.song.id
     const wasRemoved = this.removed.has(id)
     this.removed.add(id)
-    this.queue = change.queue
-    this.updateUpcoming()
+    this.edit(change.queue)
     this.tell("Removed from queue", () => {
       this.undo = undefined
       this.notice = ""
       if (!wasRemoved) this.removed.delete(id)
-      this.queue = change.restore(this.queue)
-      this.updateUpcoming()
+      this.edit(change.restore(this.queue))
     })
   }
   add(song: Song, first = false) {
@@ -449,9 +567,8 @@ export class Player {
     const e = entry(song),
       list = this.queue.next
     this.removed.delete(song.id)
-    this.queue = { ...this.queue, next: enqueue(list, e, first) }
+    this.edit({ ...this.queue, next: enqueue(list, e, first) })
     this.remember([song])
-    this.updateUpcoming()
     this.tell(first ? "Playing next" : "Added to queue")
   }
   instantMix(seed: Song) {
@@ -469,21 +586,21 @@ export class Player {
       this.notice = ""
     }
     this.removed.clear()
-    this.remember(tracks)
+    this.remember(tracks, false)
     this.failed.clear()
-    void this.load(0)
+    void this.load(0, true)
   }
   select(e: Entry) {
     const queue = selectEntry(this.queue, e.key)
     if (queue === this.queue) return
     this.queue = queue
     this.failed.clear()
-    void this.load(0)
+    void this.load(0, false, true)
   }
-  private jump(e: Entry) {
+  private jump(e: Entry, skip = true) {
     if (e.key === this.queue.now?.key) return this.toggle()
     this.queue = advance(this.queue, e.key)
-    void this.load(0)
+    void this.load(0, false, skip)
   }
   skip(back = false) {
     const list = back
@@ -491,36 +608,31 @@ export class Player {
       : this.ready
     const target = list.find((e) => !this.failed.has(e.song.id))
     if (target) return this.jump(target)
-    if (!back && this.continueLocally()) return
     this.tell("No more playable tracks")
-  }
-  private continueLocally() {
-    const songs = continuation(
-      this.queue,
-      shuffle(this.catalog),
-      this.online && !this.failed.size,
-      this.status,
-      new Set([...this.failed, ...this.removed]),
-    )
-    if (!songs.length) return false
-    this.append(songs)
-    this.jump(this.queue.next[this.queue.next.length - songs.length])
-    return true
   }
   end() {
     if (!this.loaded) return
     if (!this.seconds && !this.duration) return this.failedTrack()
     this.failed.clear()
-    if (this.ready.length) this.skip()
-    else if (!this.continueLocally()) {
-      this.playing = false
-      this.loaded = ""
-      this.seconds = 0
-      void this.saveQueue()
+    if (this.ready.length) return this.jump(this.ready[0], false)
+    this.waiting = "ended"
+    this.wake()
+  }
+  async retry() {
+    if (this.session?.android) {
+      try {
+        await native("play")
+      } catch (error) {
+        this.tell(error)
+      }
+    } else {
+      this.wake()
+      if (this.waiting === "failed") await this.load(this.seconds)
     }
   }
   async toggle() {
     if (!this.song) return
+    if (this.waiting) return this.retry()
     if (!this.loaded) {
       if (!this.online && !this.status[this.song.id]) {
         this.tell(
@@ -538,8 +650,8 @@ export class Player {
         this.playing = (await native(this.playing ? "pause" : "play")).playing
       else if (this.playing) this.audio.pause()
       else await this.audio.play()
-      this.prefetch()
-      void this.fill()
+      this.wake()
+      if (!this.playing && !this.session?.android) void files("prefetch", [])
       void this.saveQueue()
     } catch (e) {
       this.tell(e)
@@ -551,27 +663,48 @@ export class Player {
     if (this.session?.android) void native("seek", [], this.seconds)
     else this.audio.currentTime = this.seconds
   }
-  async load(position: number) {
+  async load(position: number, reset = false, skip = false) {
     const item = this.queue.now
-    if (!item) return
+    if (!item || !this.session) return
+    const session = this.session
+    const heard = session.android
+      ? this.heard
+      : Array.from(
+          { length: this.audio.played.length },
+          (_, i) => this.audio.played.end(i) - this.audio.played.start(i),
+        ).reduce((a, b) => a + b, 0)
     const serial = ++this.generation
-    const initial = this.queue
+    this.waiting = undefined
     this.pending = true
     this.loaded = ""
-    this.serial++
+    this.nextTick = 0
+    this.heard = 0
     this.seconds = position
     this.duration = item.song.duration || 0
     this.lyrics = undefined
     void this.loadLyrics(item.song)
     void this.saveQueue()
     try {
+      await this.edits
+      if (serial !== this.generation) return
+      const run = await playback<number>(session.key, {
+        action: "start",
+        queue: this.queue,
+        seconds: position,
+        removed: [...this.removed],
+        reset,
+        skip,
+        heard,
+      })
+      if (serial !== this.generation) return
+      this.run = run
+      this.revision = 0
       const tracks = await this.sources([
         item,
         ...(this.session?.android ? this.ready.slice(0, 40) : []),
       ])
       if (serial !== this.generation) return
       if (this.session?.android) {
-        this.nativeOrder = tracks.slice(1).map((t) => t.id)
         await native("load", tracks, position)
       } else {
         if ("mediaSession" in navigator && typeof MediaMetadata !== "undefined") {
@@ -585,18 +718,23 @@ export class Player {
         // WebKit can discard a seek made before the new source is playable.
         await this.audio.play()
         if (serial !== this.generation) return
+        this.desktopPlays?.begin({ key: item.key, id: item.song.id, time: Date.now() })
         if (this.seconds > 0) this.audio.currentTime = this.seconds
       }
       if (serial !== this.generation) return
       this.loaded = item.key
       this.playing = true
-      if (this.session?.android && initial !== this.queue) this.updateUpcoming()
-      else {
-        this.prefetch()
-        void this.fill()
+      this.wake()
+    } catch (error) {
+      if (serial === this.generation) {
+        if (!session.android && this.audio.error && this.run) {
+          this.loaded = item.key
+          this.failedTrack()
+        } else {
+          this.playing = false
+          this.tell(error)
+        }
       }
-    } catch {
-      if (serial === this.generation) this.failedTrack()
     } finally {
       if (serial === this.generation) this.pending = false
     }
@@ -604,53 +742,54 @@ export class Player {
   failedTrack() {
     if (!this.queue.now) return
     this.failed.add(this.queue.now.song.id)
-    this.loaded = ""
+    this.waiting = "failed"
     this.playing = false
-    const next = this.ready.find((e) => this.status[e.song.id] && !this.failed.has(e.song.id))
-    if (this.failed.size < 3) {
-      if (next) return this.jump(next)
-      if (this.continueLocally()) return
-    }
+    this.wake()
     this.tell("Playback interrupted. Check your connection or try another track.")
   }
   async poll() {
-    if (!this.session?.android || this.polling || this.pending) return
+    if (!this.session || this.polling || this.pending) return
     this.polling = true
     const generation = this.generation
     try {
-      const state = await native("state")
-      if (this.pending || generation !== this.generation) return
-      if (this.cellular !== state.cellular) {
-        this.cellular = state.cellular
-        await this.applyQuality()
-        if (this.loaded) this.prefetch()
+      if (!this.session.android) {
+        if (this.online) void this.scrobbler?.send(this.desktopPlays?.next)
+        await this.desktopTick()
+        return
       }
+      const history = this.scrobbler
+      const state = await native("state")
+      if (this.online && state.connected && history === this.scrobbler)
+        void history?.send(state.play)
+      if (this.pending || generation !== this.generation) return
+      this.cellular = state.cellular
       if (!state.connected) this.network(false)
       if (state.favoriteRevision !== this.favoriteRevision && this.online && !this.refreshing) {
         this.favoriteRevision = state.favoriteRevision
         void this.refresh()
       }
-      if (!state.id || !this.loaded) return
-      const resumed = !this.playing && state.playing
+      await this.snapshot()
+      if (
+        this.pending ||
+        generation !== this.generation ||
+        !state.id ||
+        this.queue.now?.key !== state.id
+      )
+        return
+      this.heard = state.heard ?? 0
+      this.waiting = state.error ? "failed" : state.ended ? "ended" : undefined
+      this.run = state.run ?? this.run
       this.playing = state.playing
       if (state.id !== this.loaded) {
-        const all = [...this.queue.next, ...this.queue.past]
-        const item = all.find((e) => e.key === state.id)
-        if (!item) return
-        this.loaded = item.key
+        this.loaded = state.id
         this.failed.clear()
-        this.queue = followNative(this.queue, this.nativeOrder, item.key)
         this.lyrics = undefined
-        void this.loadLyrics(item.song)
-        this.updateUpcoming()
+        void this.loadLyrics(this.queue.now.song)
       }
       this.seconds = state.position
       this.duration = state.duration || this.song?.duration || 0
-      if (resumed) void this.fill()
-      if (state.error) this.failedTrack()
-      else if (state.ended) this.end()
     } catch (e) {
-      this.tell(e)
+      if (generation === this.generation) this.tell(e)
     } finally {
       this.polling = false
     }
