@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.svelte-kit/
+target/
+.gradle/
+**/local.properties
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
