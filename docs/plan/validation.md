@@ -5,7 +5,7 @@ Tested with the local synthetic [Subsonic fixture](../../tests/README.md) and 20
 | Check | Result |
 | --- | --- |
 | Frozen pnpm install, Oxfmt, rustfmt, Oxlint, svelte-check and Clippy | Passed |
-| TypeScript tests | 20 passed covering instant mixes, download policies, queue selection and undo, gesture direction, release date ordering, playlist ownership, storage separation, artist and album metadata, autoplay, queue occurrences, offline advance, reorder, prefetch, timed lyrics and accent parsing |
+| TypeScript tests | 24 passed covering library preferences, sorting, album pagination, instant mixes, download policies, queue selection and undo, gesture direction, release date ordering, playlist ownership, storage separation, artist and album metadata, autoplay, queue occurrences, offline advance, reorder, prefetch, timed lyrics and accent parsing |
 | Rust tests | 13 passed covering notification favorites, download cancellation, quality isolation, bitrate selection, artist and album responses, Subsonic responses, token requests, recommendation fallback, lyrics, concurrent range reads, interrupted transfers, pins and eviction |
 | Linux x86-64 | Release binary launched in a private virtual X display. Connected to the fixture, loaded artwork, played a track and observed changing playback progress and timed lyrics. RPM built. |
 | Android API 37 x86-64 emulator | Installed the debug APK. Verified login, saved credential reuse, recommendations, grouped search, album playback, timed lyrics, Media3 state, background track advance, Android Back and offline queue drag. |
@@ -42,3 +42,5 @@ Started an instant mix on the API 37 emulator and verified the selected song pla
 ## Emulator observation
 
 One launch immediately after replacing the running APK exited with a native destroyed-mutex error. Relaunch and three subsequent cold starts succeeded. The cause remains unconfirmed.
+
+On Android API 37, opened Albums from the Library preview arrow, chose Oldest first and three columns, force-stopped the app and verified both settings after restart. Checked the Favorites grid, downloaded all four fixture favorites, disconnected the fixture and started playback from the two-column Downloads grid. On Linux, changed playlist sorting with the keyboard and verified the three-column playlist grid persisted across a switch to the two-column Artists page. Verified the debug APK signature, RPM digests and artifact checksums.

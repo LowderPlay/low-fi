@@ -31,6 +31,8 @@
     Disc3,
   } from "@lucide/svelte"
   import { gesture, reveal, reduced } from "./gestures"
+  import BrowseControls from "./BrowseControls.svelte"
+  import { preferences, sorted, albumCatalog, type Layout } from "./browse"
   import DownloadQueue from "./DownloadQueue.svelte"
   import Description from "./Description.svelte"
   import TrackTitle from "./TrackTitle.svelte"
@@ -70,6 +72,8 @@
     | "Download settings"
     | "Artist"
     | "Artists"
+    | "Albums"
+    | "Playlists"
   type Panel = "Player" | "Queue" | "Lyrics"
   const tabs = ["Home", "Favorites", "Library"] as const
   const icons = { Home: House, Favorites: Heart, Library: LibraryBig }
@@ -104,7 +108,45 @@
     now = $derived(p.song),
     line = $derived(activeLine(p.lyrics, p.seconds))
   let playlists = $derived(p.home.playlists)
-  let albums = $derived(unique([...p.home.albums, ...p.home.recent]))
+  const previews = $derived(unique([...p.home.albums, ...p.home.recent]))
+  const albums = $derived(p.home.libraryAlbums ?? previews)
+  const prefs = $state(preferences(JSON.parse(localStorage.getItem("library-views") || "{}")))
+  $effect(() => {
+    localStorage.setItem("library-views", JSON.stringify(prefs))
+  })
+  const categories = ["Playlists", "Albums", "Artists"] as const
+  const categoryIcons = { Playlists: ListMusic, Albums: Disc3, Artists: MicVocal }
+  const kinds = { Playlists: "Playlist", Albums: "Album", Artists: "Artist" } as const
+  const limits = $state({ Playlists: 60, Albums: 60, Artists: 60 })
+  const browsingAlbums = $derived(page === "Library" || page === "Albums")
+  const snapshot = $derived(p.home.albums)
+  let loadedFor: Item[] | undefined
+  let loadingAlbums = $state(false)
+  let incomplete = $state(false)
+  $effect(() => {
+    const current = snapshot
+    if (!browsingAlbums || !p.online || current === loadedFor) return
+    const controller = new AbortController()
+    loadingAlbums = true
+    incomplete = false
+    void albumCatalog((offset) => api<Item[]>("libraryAlbums", { offset }), controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return
+        loadedFor = current
+        p.home = { ...p.home, libraryAlbums: result }
+        void p.saveCatalog()
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) incomplete = true
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) loadingAlbums = false
+      })
+    return () => {
+      controller.abort()
+      loadingAlbums = false
+    }
+  })
   let matches = $derived(query.trim().toLowerCase())
   let found = $derived(
     unique([
@@ -127,6 +169,7 @@
   )
   const savedTracks = $derived(downloads(p.catalog, p.status))
   const artists = $derived(artistCatalog(p.catalog, albums, p.home.artists || []))
+  const groups = $derived({ Albums: albums, Artists: artists, Playlists: playlists })
   const foundArtists = $derived(
     unique([
       ...artists.filter((a) => a.name.toLowerCase().includes(matches)),
@@ -135,9 +178,9 @@
   )
   const visible = $derived(
     page === "Favorites"
-      ? p.home.favorites
+      ? sorted(p.home.favorites, prefs.Favorites.sort)
       : page === "Downloads"
-        ? savedTracks
+        ? sorted(savedTracks, prefs.Downloads.sort)
         : selected?.tracks || [],
   )
   const source = $derived(
@@ -554,7 +597,7 @@
     </button>
   </div>
 {/snippet}
-{#snippet collection(c: Item, kind: "Playlist" | "Artist")}
+{#snippet collection(c: Item, kind: "Playlist" | "Artist" | "Album")}
   <div class="track">
     <div class={["rowmain", { portrait: kind === "Artist" }]}>
       <Cover {p} id={c.coverArt} /><span class="meta">
@@ -569,7 +612,7 @@
           <strong>{c.name}</strong>
         </a>
         <small>
-          {#if c.artist}
+          {#if kind === "Album" && albumYear(c)}{albumYear(c)} ·{/if}{#if c.artist}
             <Artists item={c} open={artist} />
           {:else}
             {generated(c) ? "NaviBeat" : kind}
@@ -591,27 +634,52 @@
     <Play fill="currentColor" />
   </button>
 {/snippet}
-{#snippet albumGrid(items: Item[])}
-  <div class="album-grid">
+{#snippet collectionGrid(
+  items: Item[],
+  kind: "Album" | "Artist" | "Playlist" = "Album",
+  layout?: Layout,
+)}
+  <div
+    class={[
+      "album-grid",
+      {
+        two: layout === "Two columns",
+        three: layout === "Three columns",
+        portrait: kind === "Artist",
+      },
+    ]}
+  >
     {#each items as item (item.id)}
       <div class="tile">
         <a
-          href={"#Album/" + encodeURIComponent(item.id)}
+          href={"#" + kind + "/" + encodeURIComponent(item.id)}
           onclick={(e) => {
             e.preventDefault()
-            void detail(item, "Album")
+            void detail(item, kind)
           }}
         >
           <Cover {p} id={item.coverArt} large />
           <strong title={item.name}>{item.name}</strong>
         </a>
         <small>
-          {#if albumYear(item)}{albumYear(item)}{/if}
-          {#if page !== "Artist" && (item.artist || item.artists?.length)}
+          {#if kind === "Artist"}
+            {item.albumCount
+              ? item.albumCount + (item.albumCount === 1 ? " album" : " albums")
+              : "Artist"}
+          {:else if kind === "Playlist"}
+            {item.songCount
+              ? item.songCount + " tracks"
+              : generated(item)
+                ? "NaviBeat"
+                : "Playlist"}
+          {:else if albumYear(item)}
+            {albumYear(item)}
+          {/if}
+          {#if kind === "Album" && page !== "Artist" && (item.artist || item.artists?.length)}
             {#if albumYear(item)}{" · "}{/if}<Artists {item} open={artist} />
           {/if}
         </small>
-        {@render quickPlay(item.name, () => detail(item, "Album", true))}
+        {#if kind !== "Artist"}{@render quickPlay(item.name, () => detail(item, kind, true))}{/if}
       </div>
     {/each}
   </div>
@@ -693,7 +761,21 @@
 {#snippet navigation()}
   {#each tabs as t}
     {const Icon = $derived(icons[t])}
-    <button class={{ active: page === t }} onclick={() => go(t)}><Icon />{t}</button>
+    <button
+      class={{
+        active:
+          page === t ||
+          (!wide &&
+            t === "Library" &&
+            (page === "Albums" ||
+              page === "Artists" ||
+              page === "Playlists" ||
+              page === "Downloads")),
+      }}
+      onclick={() => go(t)}
+    >
+      <Icon />{t}
+    </button>
   {/each}
 {/snippet}
 <div class="shell" style:--accent={tone}>
@@ -760,13 +842,16 @@
       <aside>
         {@render brand()}<button onclick={() => go("Search")}>
           <Search />Search
-        </button>{@render navigation()}<button onclick={() => go("Downloads")}>
+        </button>{@render navigation()}
+        {#each categories as category}
+          {const Icon = $derived(categoryIcons[category])}
+          <button class={{ active: page === category }} onclick={() => go(category)}>
+            <Icon />{category}
+          </button>
+        {/each}
+        <button class={{ active: page === "Downloads" }} onclick={() => go("Downloads")}>
           <Download />Downloads
-        </button><button onclick={() => go("Artists")}><Disc3 />Artists</button><button
-          onclick={() => go("Settings")}
-        >
-          <Settings2 />Settings
-        </button>
+        </button><button onclick={() => go("Settings")}><Settings2 />Settings</button>
       </aside>
     {/if}
     <div class="browse">
@@ -799,9 +884,9 @@
           {#if recommend || mixes.length}
             <h2>Made for you</h2>
             {@render shelf(mixes, "Playlist", true)}
-          {:else if albums.length}
+          {:else if previews.length}
             <h2>Recently added</h2>
-            {@render shelf(albums, "Album")}
+            {@render shelf(previews, "Album")}
           {/if}
           {#if p.home.favorites.length}
             {@render heading("Favorites", "Favorites")}
@@ -862,7 +947,7 @@
             {/if}
             {#if p.home.albums.length}
               <h3>Recently added</h3>
-              {@render albumGrid(p.home.albums.slice(0, 6))}
+              {@render collectionGrid(p.home.albums.slice(0, 6))}
             {/if}
           {:else}
             {#if searching}<small>Searching server…</small>{/if}
@@ -874,7 +959,7 @@
             {/if}
             {#if (filter === "All" || filter === "Albums") && foundAlbums.length}
               <h3>Albums</h3>
-              {@render albumGrid(
+              {@render collectionGrid(
                 newestFirst(foundAlbums).slice(0, filter === "All" ? (wide ? 3 : 2) : 100),
               )}
             {/if}
@@ -903,25 +988,52 @@
               <p>No matches. Try another name or filter.</p>
             {/if}
           {/if}
-        {:else if page === "Artists"}
-          {#each artists as a}
-            {@render collection(a, "Artist")}
+        {:else if page === "Artists" || page === "Albums" || page === "Playlists"}
+          {const category = $derived(page as keyof typeof kinds)}
+          {const items = $derived(sorted(groups[category], prefs[category].sort))}
+          {const shown = $derived(items.slice(0, limits[category]))}
+          <BrowseControls {category} bind:preference={prefs[category]} />
+          {#if category === "Albums" && loadingAlbums}
+            <p>Loading albums…</p>
+          {:else if category === "Albums" && incomplete}
+            <p>Couldn’t refresh albums. Reopen Albums to retry.</p>
+          {:else if !items.length}
+            <p>No {category.toLowerCase()} yet.</p>
+          {/if}
+          {#if prefs[category].layout === "List"}
+            {#each shown as item (item.id)}{@render collection(item, kinds[category])}{/each}
           {:else}
-            <p>No artists in this library yet.</p>
-          {/each}
+            {@render collectionGrid(shown, kinds[category], prefs[category].layout)}
+          {/if}
+          {#if shown.length < items.length}
+            <button class="setting link" onclick={() => (limits[category] += 60)}>
+              Show more ({items.length - shown.length} remaining)
+            </button>
+          {/if}
         {:else if page === "Library"}
-          <button class="setting" onclick={() => go("Artists")}>
-            <Disc3 />Artists<span class="space"></span>{artists.length}<ChevronRight />
-          </button>
+          {#each categories as category}
+            {const Icon = $derived(categoryIcons[category])}
+            <button class="setting" onclick={() => go(category)}>
+              <Icon />{category}<span class="space"></span
+              >{category === "Albums" && loadingAlbums
+                ? "…"
+                : groups[category].length}<ChevronRight />
+            </button>
+          {/each}
           {@render downloadsLink()}
           {#if queue?.pending.length}{@render queueLink()}{/if}
-          <h2>Albums</h2>
-          {@render albumGrid(newestFirst(albums))}
-          <h2>Playlists</h2>
-          {#each playlists as item}
-            {@render collection(item, "Playlist")}
-          {:else}
-            <p>No playlists yet.</p>
+          {#if albums.length}
+            {@render heading("Albums", "Albums")}
+            {@render collectionGrid(newestFirst(albums).slice(0, wide ? 6 : 4))}
+          {/if}
+          {#each ["Artists", "Playlists"] as label}
+            {const category = $derived(label as "Artists" | "Playlists")}
+            {#if groups[category].length}
+              {@render heading(category, category)}
+              {#each groups[category].slice(0, 4) as item}
+                {@render collection(item, kinds[category])}
+              {/each}
+            {/if}
           {/each}
         {:else if page === "Settings"}
           <h3>{p.account.user}</h3>
@@ -1130,7 +1242,23 @@
             {#if page === "Artist"}
               <h2>{selected?.localTracks ? "In your library" : "Popular tracks"}</h2>
             {/if}
-            {#each visible as s, i}{@render track(s, visible, name, i, page === "Album")}{/each}
+            {const layout = $derived(
+              page === "Downloads" || page === "Favorites" ? prefs[page].layout : "List",
+            )}
+            {#if page === "Downloads" || page === "Favorites"}
+              {const category = $derived(page as "Downloads" | "Favorites")}
+              <BrowseControls {category} bind:preference={prefs[category]} />
+            {/if}
+            <div
+              class={{
+                "album-grid": layout !== "List",
+                "song-grid": layout !== "List",
+                two: layout === "Two columns",
+                three: layout === "Three columns",
+              }}
+            >
+              {#each visible as s, i}{@render track(s, visible, name, i, page === "Album")}{/each}
+            </div>
           {:else}
             <p>
               {fetching
@@ -1145,7 +1273,7 @@
         {/if}
         {#if page === "Artist" && selected?.album?.length}
           <h2>Albums</h2>
-          {@render albumGrid(newestFirst(selected.album))}
+          {@render collectionGrid(newestFirst(selected.album))}
         {/if}
       </main>
     </div>

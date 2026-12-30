@@ -383,6 +383,30 @@ impl Server {
         };
         match method {
             "home" => self.home().await,
+            "libraryAlbums" => {
+                let offset = params["offset"].as_u64().unwrap_or_default();
+                let mut data = self
+                    .call(
+                        "getAlbumList2",
+                        json!({"type":"alphabeticalByName","size":500,"offset":offset}),
+                    )
+                    .await?;
+                let list = data
+                    .get_mut("albumList2")
+                    .filter(|list| list.is_object())
+                    .ok_or("Missing album list")?;
+                match &mut list["album"] {
+                    Value::Null => Ok(json!([])),
+                    Value::Array(items)
+                        if items
+                            .iter()
+                            .all(|album| album["id"].is_string() && album["name"].is_string()) =>
+                    {
+                        Ok(Value::Array(std::mem::take(items)))
+                    }
+                    _ => Err("Invalid album list".into()),
+                }
+            }
             "artist" => {
                 self.artist(id()?, params["name"].as_str().unwrap_or_default())
                     .await
@@ -465,6 +489,9 @@ mod tests {
             "getAlbumInfo2.view" if q["id"] == "a0" => json!({"albumInfo":{"notes":"Debut album"}}),
             "getStarred2.view" => json!({"starred2":{"song":[{"id":"s"}]}}),
             "getPlaylists.view" => json!({"playlists":{}}),
+            "getAlbumList2.view" if q["type"] == "alphabeticalByName" => {
+                json!({"albumList2":{"album":[{"id":q["offset"],"name":q["size"]}]}})
+            }
             "getAlbumList2.view" => json!({"albumList2":{"album":[{"id":q["type"]}]}}),
             "getSonicSimilarTracks.view" if q["id"] == "s" => {
                 json!({"sonicMatch":[{"entry":{"id":"s"}},{"entry":{"id":"r"}}]})
@@ -518,6 +545,11 @@ mod tests {
         let home = server.api("home", json!({})).await.unwrap();
         assert_eq!(home["favorites"][0]["id"], "s");
         assert_eq!(home["albums"][0]["id"], "newest");
+        let page = server
+            .api("libraryAlbums", json!({"offset":500}))
+            .await
+            .unwrap();
+        assert_eq!(page, json!([{"id":"500","name":"500"}]));
         assert_eq!(home["recent"][0]["id"], "recent");
         assert_eq!(home["playlists"], json!([]));
         assert!(home.get("songs").is_none());

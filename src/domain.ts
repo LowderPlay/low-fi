@@ -1,6 +1,8 @@
 export type Credit = { id: string; name: string }
 type AlbumDate = { year?: number; month?: number; day?: number }
 export type Item = {
+  created?: string
+  changed?: string
   releaseDate?: AlbumDate
   originalReleaseDate?: AlbumDate
   artistId?: string
@@ -42,6 +44,7 @@ export type Song = {
 }
 export type List = Item & { kind: "Album" | "Playlist" | "Mix" | "Artist"; tracks: Song[] }
 export type Home = {
+  libraryAlbums?: Item[]
   artists?: Item[]
   albums: Item[]
   recent: Item[]

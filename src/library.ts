@@ -88,7 +88,7 @@ export function albumYear(album: Item) {
   return release(album)?.year || undefined
 }
 
-function dateKey(album: Item) {
+export function dateKey(album: Item) {
   const date = release(album)
   if (!date?.year) return 0
   return date.year * 10000 + (date.month || 0) * 100 + (date.day || 0)

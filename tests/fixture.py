@@ -89,6 +89,9 @@ def metadata(method, key, query):
     if method == "getPlaylists":
         return {"playlists": {"playlist": playlists}}
     if method == "getAlbumList2":
+        if query.get("type") == "alphabeticalByName":
+            offset = int(query.get("offset",0))
+            return {"albumList2":{"album":sorted(albums,key=lambda a:a["name"])[offset:offset+int(query["size"])]}}
         return {"albumList2": {"album": albums[:4] if query.get("type") == "recent" else albums}}
     if method == "getArtists":
         return {"artists": {"index": [{"name": "All", "artist": artists}]}}

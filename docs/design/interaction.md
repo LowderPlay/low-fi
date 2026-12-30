@@ -33,3 +33,11 @@ Turning matching off restores the listener's chosen color. Selecting a preset or
 ## Review scope
 
 The HTML study uses curated cover colors, a simulated clock, original sample lines and a local queue. Touch and mouse dragging, keyboard reordering and Settings navigation were checked in Chromium at 320, 390, 728 and 1180 CSS pixels. Physical device testing, actual audio, metadata fetching, palette extraction and persistence remain implementation work. The sample lyric excerpt runs from 1:16 to 1:44. The next song demonstrates plain text.
+
+## Library browsing
+
+Library opens with counts and shortcuts to Playlists, Albums, Artists and Downloads. The Albums, Artists and Playlists preview headings open their full categories. Preview sizes stay fixed when category preferences change.
+
+Each category and Favorites remembers its own sort and list, two-column or three-column layout on this device. Albums start in a two-column grid by newest release. Artists and playlists start alphabetically in lists. Play and selecting a song respect the visible order in Downloads and Favorites. Album and playlist detail pages preserve the server’s track sequence.
+
+Library and Albums request album metadata in batches of 500. A completed catalog is saved with the account for offline use. Interrupted requests leave the last snapshot intact. Collection pages initially render 60 results, with Show more after the last visible result.
