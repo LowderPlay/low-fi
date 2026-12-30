@@ -8,7 +8,7 @@ pub fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     use tauri::Manager;
     tauri::plugin::Builder::new("lowfi-audio")
         .setup(|app, api| {
-            let plugin = api.register_android_plugin("app.lowfi.player", "AudioPlugin")?;
+            let plugin = api.register_android_plugin("dev.lowderplay.lowfi", "AudioPlugin")?;
             app.manage(Audio(plugin));
             Ok(())
         })

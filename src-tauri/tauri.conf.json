@@ -1,6 +1,6 @@
 {
   "productName": "Low-fi",
-  "identifier": "app.lowfi.player",
+  "identifier": "dev.lowderplay.lowfi",
   "version": "0.1.0",
   "build": {
     "beforeDevCommand": "pnpm dev",

@@ -1,4 +1,4 @@
-package app.lowfi.player
+package dev.lowderplay.lowfi
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -11,7 +11,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 internal object Credentials {
-    private const val ALIAS = "app.lowfi.player.login"
+    private const val ALIAS = "dev.lowderplay.lowfi.login"
     private const val STORE = "AndroidKeyStore"
     private const val IV_BYTES = 12
 

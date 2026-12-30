@@ -217,3 +217,11 @@ Headless Chromium at 320 and 1180 pixels used simulated Tauri responses. Opened 
 ## Settings version and GitHub link
 
 Formatting, lint, production build and all 34 TypeScript tests passed. Rust passed 39 tests with two ignored. At 320 and 1180 pixels, headless Chromium displayed the configured version (0.1.0) without overflow. Activating the link with Enter sent the exact repository URL through the opener plugin’s click handler to simulated Tauri IPC. Native browser launch remains untested.
+
+## Release packages for dev.lowderplay.lowfi
+
+- Passed `pnpm format`, `pnpm format:check`, `pnpm lint`, 34 TypeScript tests and 39 Rust tests. Two Rust load benchmarks were ignored.
+- Built the ARM64 release after explicitly excluding subdomains from both loopback exceptions. Signed with a disposable PKCS12 key and verified APK signatures v2 and v3. Android build tools reported `dev.lowderplay.lowfi`, launcher `dev.lowderplay.lowfi.MainActivity`, version 0.1.0 (1000) and only arm64-v8a. Missing and incorrect passwords failed without producing a signed package.
+- Built x86-64 AppImage, RPM and DEB on Fedora 44. Queried the RPM and DEB metadata to verify version 0.1.0 and architecture.
+- The package workflow passed actionlint. GitHub-hosted jobs, Windows NSIS packaging and production signing remain unverified.
+- Automatic tag releases passed actionlint and a local test with a stand-in for GitHub CLI. The command received the tag, repository, generated notes option and five separate assets, including a filename with spaces. Removing any one package format stopped publication before the CLI ran. No live release was created.

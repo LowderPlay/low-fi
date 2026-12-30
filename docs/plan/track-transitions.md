@@ -42,7 +42,7 @@ This is CPU attribution on a software-rendered emulator. It does not measure pho
 
 ## Likely mechanism
 
-1. [Media3 controller events](../../src-tauri/gen/android/app/src/main/java/app/lowfi/player/AudioPlugin.kt) and [queue revision notifications](../../src-tauri/gen/android/app/src/main/java/app/lowfi/player/Continuation.kt) can arrive separately. Each discovery pass can add a suggestion. The next pass runs after 150 ms while the window is incomplete. Posting the notification to the main loop combines only events still pending in the same burst.
+1. [Media3 controller events](../../src-tauri/gen/android/app/src/main/java/dev/lowderplay/lowfi/AudioPlugin.kt) and [queue revision notifications](../../src-tauri/gen/android/app/src/main/java/dev/lowderplay/lowfi/Continuation.kt) can arrive separately. Each discovery pass can add a suggestion. The next pass runs after 150 ms while the window is incomplete. Posting the notification to the main loop combines only events still pending in the same burst.
 2. [Player.snapshot](../../src/widgets/player/model/player.svelte.ts) installs a newly deserialized queue for each observed revision. It also persists the queue and can save the catalog again for suggested tracks. A new song object can represent the same occurrence.
 3. [ListeningPage](../../src/pages/listening/ui/ListeningPage.svelte) reacts to that object, resets the accent and calls [accent](../../src/shared/lib/theme.ts), which decodes an image and samples a canvas. The [cover component](../../src/widgets/player/ui/Cover.svelte) derives sources and fallback selection from the item. These are plausible sources of repeated paints and failed fetches. The measurements do not isolate the cost of each effect.
 

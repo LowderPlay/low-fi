@@ -30,7 +30,7 @@ async fn secret(
     password: Option<String>,
 ) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let entry = keyring::Entry::new("app.lowfi.player", &key)?;
+        let entry = keyring::Entry::new("dev.lowderplay.lowfi", &key)?;
         match password {
             Some(p) if p.is_empty() => match entry.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => Ok(None),

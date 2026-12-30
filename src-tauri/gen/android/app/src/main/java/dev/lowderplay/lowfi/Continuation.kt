@@ -1,4 +1,4 @@
-package app.lowfi.player
+package dev.lowderplay.lowfi
 
 import android.content.Context
 import android.net.ConnectivityManager

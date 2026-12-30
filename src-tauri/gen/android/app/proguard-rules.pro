@@ -20,4 +20,4 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 # Tauri loads the plugin class via JNI.
--keep class app.lowfi.player.AudioPlugin { *; }
+-keep class dev.lowderplay.lowfi.AudioPlugin { *; }

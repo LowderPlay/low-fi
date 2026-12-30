@@ -20,7 +20,45 @@ rustup target add aarch64-linux-android x86_64-linux-android
 pnpm tauri android build --debug --apk --target x86_64 aarch64
 ```
 
-The debug-signed APK is under `src-tauri/gen/android/app/build/outputs/apk/universal/debug/`. Its two ABIs cover modern ARM64 devices and the x86-64 emulator. A production release requires a separate private signing key. Keep keystores outside Git.
+The debug-signed APK is under `src-tauri/gen/android/app/build/outputs/apk/universal/debug/`. Its two ABIs cover modern ARM64 devices and the x86-64 emulator. Release builds use a separate private signing key.
+
+## Release packages
+
+The [Build packages workflow](../../.github/workflows/packages.yml) runs manually or on a pushed tag matching `v*`. It uploads three workflow artifacts containing a signed ARM64 APK, unsigned x86-64 Linux packages (AppImage, RPM and DEB) and an unsigned x64 Windows NSIS installer. Each platform builds independently. Manual runs stop after uploading workflow artifacts. On a tag push, all three builds must succeed before the workflow publishes a GitHub release with generated notes and all five files attached individually. Obtainium can use the APK directly. Only the release job receives write access through the built-in GitHub token.
+
+The application ID is `dev.lowderplay.lowfi`. Existing installations under the previous ID keep their own data. No accounts, queues or downloads are migrated. Before tagging, update the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, regenerate the Cargo lockfile and verify the Android version code increased. Tags alone do not set the version.
+
+### Android signing
+
+Create the release key once outside the checkout. Keep a secure backup of both the keystore and its password for future updates.
+
+```sh
+keytool -genkeypair -storetype PKCS12 -keystore "$HOME/low-fi.p12" \
+  -alias low-fi -keyalg RSA -keysize 3072 -validity 10000
+```
+
+Set two GitHub Actions repository secrets from a trusted terminal with GitHub CLI access to the repository. Enter the keystore password at the hidden prompt. Restrict release tags and manual builds to trusted revisions.
+
+```sh
+base64 < "$HOME/low-fi.p12" | tr -d '\n' | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
+To build and sign locally from Bash, use a clean Android build directory to avoid packaging stale native libraries from other ABIs. The script uses Android build tools 36.0.0 and verifies the APK after signing.
+
+```bash
+pnpm tauri android build --apk --target aarch64
+mkdir -p artifacts
+(
+  read -rsp 'Keystore password ' ANDROID_KEYSTORE_PASSWORD
+  export ANDROID_KEYSTORE_PASSWORD
+  bash scripts/sign-apk.sh "$HOME/low-fi.p12" artifacts/low-fi-arm64.apk
+)
+```
+
+### Desktop
+
+Run `pnpm tauri build --bundles deb,rpm,appimage` on Linux or `pnpm tauri build --bundles nsis` on Windows. Packages appear under `src-tauri/target/release/bundle/`.
 
 ## Checks
 

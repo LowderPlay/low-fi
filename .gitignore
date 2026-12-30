@@ -3,9 +3,11 @@ dist/
 .svelte-kit/
 target/
 .gradle/
+.kotlin/
 **/local.properties
 *.jks
 *.keystore
+*.p12
 .env
 .env.*
 !.env.example

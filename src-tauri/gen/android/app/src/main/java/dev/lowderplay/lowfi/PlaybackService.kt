@@ -1,4 +1,4 @@
-package app.lowfi.player
+package dev.lowderplay.lowfi
 
 import android.app.PendingIntent
 import android.content.Intent
@@ -39,7 +39,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private val favorite = SessionCommand("app.lowfi.player.FAVORITE", Bundle.EMPTY)
+    private val favorite = SessionCommand("dev.lowderplay.lowfi.FAVORITE", Bundle.EMPTY)
     private var saving = false
 
     private fun updateHeart() {
