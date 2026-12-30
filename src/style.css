@@ -929,11 +929,11 @@ aside {
   grid-template-columns: repeat(auto-fill, minmax(min(46%, 164px), 1fr));
   gap: 20px 14px;
 }
-.album-grid .tile {
+.tile {
   position: relative;
   min-width: 0;
 }
-.album-grid .play-album {
+.tile .quick-play {
   display: grid;
   place-items: center;
   position: absolute;
@@ -945,11 +945,11 @@ aside {
   color: white;
   background: radial-gradient(circle closest-side, #111b 74%, transparent 78%);
 }
-.play-album svg {
+.quick-play svg {
   width: 16px;
   height: 16px;
 }
-.play-album:hover {
+.quick-play:hover {
   color: var(--accent);
 }
 

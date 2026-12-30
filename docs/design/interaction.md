@@ -4,6 +4,8 @@ The selected direction uses a charcoal background, compact type, large covers an
 
 ## Browsing the library
 
+On Home, tap the play button on a Made for you mix, playlist or album cover to start playback without leaving Home. Tap elsewhere on the cover to open its track list.
+
 - **Album** shows the cover, artist, year, track count and total minutes. Number tracks in album order and omit repeated covers and artist names for a single-artist record.
 - **Playlist** keeps each track’s artwork and artist. Preserve server titles and show NaviBeat attribution for identified generated mixes. Both detail pages offer Play and Shuffle and show a playable count offline.
 - **Search** opens with recent queries and recently added music. Match song, artist, album and playlist names locally. Group results by type and let listeners narrow them with All, Songs, Albums or Playlists. Selecting a song starts that track alone and lets autoplay continue from it. Back from a result restores the query and filter.

@@ -601,6 +601,11 @@
     {/if}
   </div>
 {/snippet}
+{#snippet quickPlay(name: string, start: () => void)}
+  <button class="quick-play" aria-label={"Play " + name} onclick={start}>
+    <Play fill="currentColor" />
+  </button>
+{/snippet}
 {#snippet albumGrid(items: Item[])}
   <div class="album-grid">
     {#each items as item (item.id)}
@@ -621,13 +626,7 @@
             {#if albumYear(item)}{" · "}{/if}<Artists {item} open={artist} />
           {/if}
         </small>
-        <button
-          class="play-album"
-          aria-label={"Play " + item.name}
-          onclick={() => detail(item, "Album", true)}
-        >
-          <Play fill="currentColor" />
-        </button>
+        {@render quickPlay(item.name, () => detail(item, "Album", true))}
       </div>
     {/each}
   </div>
@@ -645,6 +644,9 @@
             {#if i}{", "}{/if}<Artists item={t} open={artist} />
           {/each}
         </small>
+        {@render quickPlay(mix.name, () =>
+          p.start(mix.tracks, mix.name, false, { id: mix.id, kind: mix.kind }),
+        )}
       </div>
     {/if}
     {#each items as item}
@@ -665,6 +667,7 @@
             {generated(item) ? "NaviBeat" : kind}
           {/if}
         </small>
+        {@render quickPlay(item.name, () => detail(item, kind, true))}
       </div>
     {/each}
   </div>
