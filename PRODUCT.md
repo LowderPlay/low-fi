@@ -33,6 +33,7 @@ Keep gestures fast, settings manageable and content accessible when integrations
 ## Brand Commitments
 
 Low-fi. Clean and concise on small screens.
+After hours is the selected design. Search belongs in the Home header. Keep previous and upcoming tracks, synced or plain lyrics, and offline availability in the player. Support cover-derived and manual accent colors. Keep the queue editable during cellular outages and play complete prefetched tracks.
 
 ## Evidence on Hand
 

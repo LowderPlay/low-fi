@@ -1,32 +1,23 @@
-# Finding a track and staying with it
+# After hours
 
-The listener wants discovery and favorites on Home. Resume belongs to the player. These are review concepts, with no chosen visual system yet.
+The selected direction uses a charcoal background, compact type, large covers and a persistent bottom player. Discovery and favorites lead Home. Search replaces the history shortcut at the top. The bottom destinations are Home, Favorites and Library. Search opens with focus in the field and retains local results if coverage drops.
 
-## Two layouts to compare
+## Playback in one place
 
-**After hours** leads with artwork and artist cues. Charcoal keeps bright covers distinct. Apricot marks selected items and transport actions. Prefer this layout for discovery. Its risk is that sparse libraries may make a personalized heading feel unearned.
+Tap the mini-player title or swipe up to expand. Play resumes the saved occurrence and position. Horizontal swipes skip tracks. Offer visible transport controls too. Back collapses to the same browsing position.
 
-**Daylight** starts with favorite tracks. The warm paper background, red ink and serif headings take their cues from printed record catalogs. Familiar songs are easier to scan. Mixes move lower on short screens.
+- **Player** shows the cover, track, favorite action, seek bar and transport. Keep the queue and lyrics within thumb reach. Desktop uses a right pane with transport anchored below.
+- **Queue** opens at the current occurrence with Previous above and Up next below. Show actual history separately from unplayed entries. Keep unavailable songs in order and allow moving or removing them. Reorder with a handle or Move up and Move down actions. An interior row swipe adds a song next with Undo. Offer the same action and Add to queue in its menu.
+- **Lyrics** replaces the cover while retaining transport. Highlight the current line, allow tap to seek, and follow the playback clock after scrubbing. Manual scrolling suspends following until the listener taps Return to current line. Plain lyrics scroll without seeking. Keep locally saved lyrics readable offline. Show a short unavailable state for missing text.
 
-Both designs leave the queue in reach without repeating the current track at the top. Compare time to start a new mix, play a familiar song and resume a paused one. Choose a hierarchy separately from the color preference.
+When coverage drops, keep the current screen, position and selections. Use an icon and text for Downloaded, Cached or Needs connection. The last state disables playback only. Show the upcoming playable count. See [offline behavior](../plan/offline.md).
 
-## Interaction proposal
+## Appearance
 
-| Surface | Primary action | Alternative or recovery |
-| --- | --- | --- |
-| Home | Tap a mix to inspect its tracks. Tap a favorite track or playlist play button to start. | Keep an Undo snapshot if replacing an active queue. Open Favorites for Play all and Shuffle. |
-| Bottom player | Play resumes the saved occurrence and position. Tap the title or swipe up to expand. | Swipe horizontally to skip. Use visible transport controls for the same actions. Back collapses to the same scroll position. |
-| Expanded player | Tap Up next for the full queue. Reorder with the handle. | Offer Move up and Move down in the row menu. Keep the playing occurrence stable. |
-| Track row | Swipe right to play next. Confirm with Undo. | Overflow also offers Add to queue, Download, Favorite and available radio actions. Reserve screen edges for Android. |
-| Search | Focus the field on entry and show recent searches. Merge local and server matches. | Back dismisses the keyboard first. Retain the query on return. |
-| Wide window | Keep navigation left, browsing central and queue right. Player spans the bottom. | Collapse queue then navigation as space runs out. Keep keyboard focus on the same item. |
+Default to Match album art. Sample the current cover once per artwork revision and tint accents, the player surface and active lyric. Keep text and status legible independently of hue. Check 4.5:1 for normal text and 3:1 for controls. Adjust luminance when needed. Use the last manual accent or apricot for missing art. Ignore stale artwork callbacks and respect reduced motion.
 
-On first launch, hide the player until a queue exists. With no history, use Recently added and show library search. Hide empty groups. If the connection drops, preserve a playing track and the current scroll position. Show local availability in place. The Offline mock represents a subsequent cold start.
+Turning matching off restores the listener's chosen color. Selecting a preset or custom color also switches to manual. Keep this preference across restarts. Store data limits separately under Data & storage.
 
-## Preferences
+## Review scope
 
-Start with system appearance, streaming quality and Data & storage. Put Home ordering and hidden sections behind the sliders icon. Keep server-specific options in account settings. Hide actions without a usable capability. Preserve explicit downloads when reducing cache size.
-
-## Review evidence
-
-Checked mock layouts in headless Chromium at 320, 360, 390, 728 and 1180 CSS pixels across selected states. At compact widths two favorites leave space for the first playlist. The paired screens depict separate app states. The mock simulates selected navigation and controls only. Validate gesture conflicts, large text, focus, real media and background recovery on hardware.
+The HTML study uses curated cover colors, a simulated clock, original sample lines and a local queue. Arrows demonstrate reordering. Device gestures, actual audio, metadata fetching, palette extraction and persistence remain implementation work. The sample lyric excerpt runs from 1:16 to 1:44. The next song demonstrates plain text.

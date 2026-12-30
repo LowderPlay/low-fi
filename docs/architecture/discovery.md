@@ -28,3 +28,11 @@ Check `getOpenSubsonicExtensions` for [sonicSimilarity v1](https://opensubsonic.
 - Compare a generic artist-only server, Navidrome without plugins, and Navidrome with analyzed and unanalyzed tracks. Verify that optional failures never block playback.
 - Try a renamed NaviBeat playlist, a hand-made “Daily Mix”, and an interrupted refresh. Verify grouping and queue order after reconnect.
 - Disconnect during a mix. Keep unavailable entries visible in the queue, count playable copies, and offer playback of available tracks. Never imply that a cached recommendation includes the audio.
+
+## Lyrics in the player
+
+Use [Navidrome's advertised extensions](https://navidrome.org/docs/developers/subsonic-api/) to detect songLyrics. Request [getLyricsBySongId](https://opensubsonic.github.io/docs/endpoints/getlyricsbysongid/) for the exact song. Prefer synced lines in the selected language. Treat word timing as optional. Without the extension, try getLyrics by artist and title when supported. Ambiguous results should never be attached permanently to the wrong recording.
+
+For [structured lyrics](https://opensubsonic.github.io/docs/responses/structuredlyrics/), compare playback milliseconds plus the signed offset with line starts. Respect explicit ends and gaps. After seeks and track changes recompute from the media position. Never advance on a wall clock during buffering. Render unsynced text without fabricated timing.
+
+Cache by account, song, language and revision. Save available lyrics alongside downloads and prefetch after audio when bandwidth permits. Missing lyrics and failed requests never delay playback.
