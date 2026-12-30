@@ -103,3 +103,31 @@ test("background advance keeps unsent tracks and consumes submitted occurrences 
   assert.deepEqual(after.past, [first, copy])
   assert.equal(after.now, last)
 })
+
+import { selectEntry, removeEntry } from "../src/domain"
+
+test("queue selection moves forward and backward without rearranging duplicate tracks", () => {
+  const q = { ...empty(), now: first, next: [missing, copy, last] }
+  const forward = selectEntry(q, copy.key)
+  assert.deepEqual(forward.past, [first, missing])
+  assert.equal(forward.now, copy)
+  assert.deepEqual(forward.next, [last])
+  assert.deepEqual(selectEntry(forward, first.key), q)
+  assert.equal(selectEntry(q, "stale"), q)
+})
+test("undo restores the selected occurrence around the live cursor and keeps later additions", () => {
+  const q = { ...empty(), now: first, next: [missing, copy, last] }
+  const change = removeEntry(q, copy.key)!
+  assert.deepEqual(change.queue.next, [missing, last])
+  const extra = entry(last.song)
+  const moved = selectEntry({ ...change.queue, next: [...change.queue.next, extra] }, last.key)
+  const restored = change.restore(moved)
+  assert.deepEqual(restored.past, [first, missing, copy])
+  assert.equal(restored.now, last)
+  assert.deepEqual(restored.next, [extra])
+  assert.equal(change.restore(restored), restored)
+  assert.equal(removeEntry(restored, last.key), undefined)
+  const previous = removeEntry(restored, first.key)!
+  assert.deepEqual(previous.restore(previous.queue), restored)
+  assert.equal(change.restore(empty()).now, undefined)
+})

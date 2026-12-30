@@ -8,6 +8,8 @@ import {
   enqueue,
   entry,
   advance,
+  selectEntry,
+  removeEntry,
   move,
   playable,
   unique,
@@ -48,6 +50,7 @@ export class Player {
   online = $state(false)
   cellular = true
   notice = $state("")
+  undo = $state<() => void>()
   timer = 0
   queue = $state.raw<Queue>(empty())
   song = $derived(this.queue.now?.song)
@@ -83,10 +86,17 @@ export class Player {
       this.playing = false
     }
   }
-  tell(error: unknown) {
+  tell(error: unknown, undo?: () => void) {
+    this.undo = undo
     this.notice = typeof error === "string" ? error : "Could not finish that action. Try again."
     clearTimeout(this.timer)
-    this.timer = window.setTimeout(() => (this.notice = ""), 4000)
+    this.timer = window.setTimeout(
+      () => {
+        this.notice = ""
+        this.undo = undefined
+      },
+      undo ? 6000 : 4000,
+    )
   }
   async login(password?: string) {
     const a = this.account
@@ -372,10 +382,20 @@ export class Player {
     this.updateUpcoming()
   }
   remove(key: string) {
-    const removed = this.queue.next.find((e) => e.key === key)
-    if (removed) this.removed.add(removed.song.id)
-    this.queue = { ...this.queue, next: this.queue.next.filter((e) => e.key !== key) }
+    const change = removeEntry(this.queue, key)
+    if (!change) return
+    const id = change.removed.song.id
+    const wasRemoved = this.removed.has(id)
+    this.removed.add(id)
+    this.queue = change.queue
     this.updateUpcoming()
+    this.tell("Removed from queue", () => {
+      this.undo = undefined
+      this.notice = ""
+      if (!wasRemoved) this.removed.delete(id)
+      this.queue = change.restore(this.queue)
+      this.updateUpcoming()
+    })
   }
   add(song: Song, first = false) {
     if (!this.song) return this.start([song], "Queue")
@@ -392,12 +412,23 @@ export class Player {
     const current = playable(next, this.online, this.status)[0]
     if (!current) return this.tell("No playable tracks. Reconnect or download music first.")
     this.queue = advance({ ...empty(), next, name, source }, current.key)
+    if (this.undo) {
+      this.undo = undefined
+      this.notice = ""
+    }
     this.removed.clear()
     this.remember(tracks)
     this.failed.clear()
     void this.load(0)
   }
-  jump(e: Entry) {
+  select(e: Entry) {
+    const queue = selectEntry(this.queue, e.key)
+    if (queue === this.queue) return
+    this.queue = queue
+    this.failed.clear()
+    void this.load(0)
+  }
+  private jump(e: Entry) {
     if (e.key === this.queue.now?.key) return this.toggle()
     this.queue = advance(this.queue, e.key)
     void this.load(0)

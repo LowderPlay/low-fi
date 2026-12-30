@@ -5,7 +5,7 @@ Tested with the local synthetic [Subsonic fixture](../../tests/README.md) and 20
 | Check | Result |
 | --- | --- |
 | Frozen pnpm install, Oxfmt, rustfmt, Oxlint, svelte-check and Clippy | Passed |
-| TypeScript tests | 15 passed covering gesture direction, release date ordering, playlist ownership, storage separation, artist and album metadata, autoplay, queue occurrences, offline advance, reorder, prefetch, timed lyrics and accent parsing |
+| TypeScript tests | 17 passed covering queue selection and undo, gesture direction, release date ordering, playlist ownership, storage separation, artist and album metadata, autoplay, queue occurrences, offline advance, reorder, prefetch, timed lyrics and accent parsing |
 | Rust tests | 10 passed covering bitrate selection, artist and album responses, Subsonic responses, token requests, recommendation fallback, lyrics, concurrent range reads, interrupted transfers, pins and eviction |
 | Linux x86-64 | Release binary launched in a private virtual X display. Connected to the fixture, loaded artwork, played a track and observed changing playback progress and timed lyrics. RPM built. |
 | Android API 37 x86-64 emulator | Installed the debug APK. Verified login, saved credential reuse, recommendations, grouped search, album playback, timed lyrics, Media3 state, background track advance, Android Back and offline queue drag. |
@@ -24,6 +24,8 @@ On Linux, checked the three-column Library grid at 1180 pixels and the two-colum
 On the Android emulator, held a favorite to open its options, dragged the sheet down, swiped right on a track, expanded the mini-player, switched tracks by swiping the artwork and collapsed the player by pulling it down.
 
 On Android API 37, a vertical swipe starting on Made for you stayed trapped before the fix. Repeated the same gesture after the fix and verified that Home scrolled. Checked vertical scrolling from Search filters and horizontal scrolling within Recently played.
+
+On Android, expanded album notes and played the album. Selected track four, then track two and confirmed the album sequence stayed intact. Swiped left to remove an upcoming row and restored it with Undo. Repeated with a previous row.
 
 ## Still to validate
 

@@ -874,20 +874,6 @@ a.hit:hover,
 .portrait .cover {
   border-radius: 50%;
 }
-.notes {
-  margin: 8px 0 16px;
-  color: var(--dim);
-  font-size: 14px;
-}
-.notes summary {
-  cursor: pointer;
-  padding: 9px 0;
-  font-weight: 650;
-}
-.notes p {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
 .facts {
   white-space: normal;
   margin: -4px 0 8px;
@@ -1098,4 +1084,38 @@ dialog {
   to {
     opacity: 1;
   }
+}
+
+.queue-row {
+  position: relative;
+  overflow: hidden;
+}
+.queue-row .rowmain {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.remove-hint {
+  position: absolute;
+  right: 94px;
+  color: var(--dim);
+  opacity: 0;
+  pointer-events: none;
+}
+.queue-row:has(.dragging) .remove-hint {
+  opacity: 1;
+}
+.queue-row:has(.armed) .remove-hint {
+  color: #ff9288;
+}
+.toast.removal {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 3px 8px 3px 17px;
+}
+.removal button {
+  min-height: 44px;
+  padding: 0 10px;
+  color: #753521;
+  font-weight: 800;
 }

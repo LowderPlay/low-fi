@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { GripHorizontal, Play, Pause, WifiOff, CircleArrowDown } from "@lucide/svelte"
+  import { GripHorizontal, Trash2, Play, Pause, WifiOff, CircleArrowDown } from "@lucide/svelte"
   import type { Player } from "./player.svelte"
   import { clock, type Entry, type Song } from "./domain"
   import { availability } from "./library"
@@ -80,8 +80,17 @@
 {#snippet item(e: Entry, i = -1)}
   {const s = $derived(e.song)}
   {const current = $derived(e.key === p.queue.now?.key)}
-  <div class={["track", { current, past: !current && i < 0 }]}>
-    <div class="rowmain" {@attach gesture({ hold: () => menu(s, i >= 0 ? e.key : undefined) })}>
+  <div class={["track", "queue-row", { current, past: !current && i < 0 }]}>
+    {#if !current}
+      <span class="remove-hint" aria-hidden="true"><Trash2 /></span>
+    {/if}
+    <div
+      class="rowmain"
+      {@attach gesture({
+        left: current ? undefined : () => p.remove(e.key),
+        hold: () => menu(s, current ? undefined : e.key),
+      })}
+    >
       <Cover {p} id={s.coverArt} /><span class="meta">
         <button
           class="hit"
@@ -89,12 +98,12 @@
             current
               ? p.toggle()
               : p.online || p.status[s.id]
-                ? p.jump(e)
-                : menu(s, i >= 0 ? e.key : undefined)
+                ? p.select(e)
+                : menu(s, current ? undefined : e.key)
           }
           oncontextmenu={(ev) => {
             ev.preventDefault()
-            menu(s, i >= 0 ? e.key : undefined)
+            menu(s, current ? undefined : e.key)
           }}
         >
           <strong>{s.title}</strong>
@@ -104,7 +113,7 @@
     </div>
     <button
       class="status"
-      onclick={() => menu(s, i >= 0 ? e.key : undefined)}
+      onclick={() => menu(s, current ? undefined : e.key)}
       aria-label={"Track options, " + availability(p.status[s.id], p.online)}
     >
       {#if p.status[s.id] === "downloaded"}

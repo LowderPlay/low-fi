@@ -6,12 +6,12 @@
 </script>
 
 <div class="bio">
-  <div id="artist-bio" style:max-height={expanded ? "none" : previewHeight + "px"}>
+  <div id="description" style:max-height={expanded ? "none" : previewHeight + "px"}>
     <p bind:clientHeight={height}>{text}</p>
   </div>
   {#if height > previewHeight}
     <button
-      aria-controls="artist-bio"
+      aria-controls="description"
       aria-expanded={expanded}
       onclick={() => (expanded = !expanded)}
     >
@@ -25,7 +25,7 @@
     margin: 4px 0 14px;
     font-size: 14px;
   }
-  #artist-bio {
+  #description {
     overflow: hidden;
   }
   p {

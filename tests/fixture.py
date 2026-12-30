@@ -120,7 +120,10 @@ def metadata(method, key, query):
         return {"topSongs": {"song": entries[:int(query.get("count", "50"))]}}
     if method == "getAlbumInfo2":
         notes = {
-            "a0": "A collection of six songs written on train journeys through the coast mountains.",
+            "a0": ("A collection of six songs written on train journeys through the coast mountains. "
+                   "Lumi recorded the first demos on a pocket recorder and kept the sound of the "
+                   "carriage doors closing at the end of Window Seat. The rest of the album was "
+                   "recorded at home over the following winter."),
             "a8": "A pair of instrumental sketches with recordings from the shoreline.",
         }
         return {"albumInfo": {"notes": notes[key]} if key in notes else {}}

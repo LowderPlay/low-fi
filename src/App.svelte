@@ -31,7 +31,7 @@
     Disc3,
   } from "@lucide/svelte"
   import { gesture, reveal, reduced } from "./gestures"
-  import ArtistBio from "./ArtistBio.svelte"
+  import Description from "./Description.svelte"
   import Artists from "./Artists.svelte"
   import DesktopControls from "./DesktopControls.svelte"
   import {
@@ -1057,13 +1057,9 @@
                 {/if}
               {/if}
             </div>
-            {#if page === "Artist" && item.biography}
-              {#key item.id}<ArtistBio text={item.biography} />{/key}
-            {:else if item.notes}
-              <details class="notes">
-                <summary>Album notes</summary>
-                <p>{item.notes}</p>
-              </details>
+            {const description = $derived(page === "Artist" ? item.biography : item.notes)}
+            {#if description}
+              {#key item.kind + item.id}<Description text={description} />{/key}
             {/if}
           {/if}
           {const name = $derived(isDetail() ? selected?.name || page : page)}
@@ -1366,6 +1362,12 @@
     </dialog>
   {/if}
   {#if p.notice}
-    <button class="toast" aria-live="polite" onclick={() => (p.notice = "")}>{p.notice}</button>
+    {#if p.undo}
+      <div class="toast removal" role="status">
+        <span>{p.notice}</span><button onclick={() => p.undo?.()}>Undo</button>
+      </div>
+    {:else}
+      <button class="toast" aria-live="polite" onclick={() => (p.notice = "")}>{p.notice}</button>
+    {/if}
   {/if}
 </div>

@@ -69,6 +69,49 @@ export const unique = <T extends { id: string }>(all: T[]) =>
   Array.from(new Map(all.map((x) => [x.id, x])).values())
 export const clock = (n = 0) =>
   Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0")
+// A deliberate selection moves the cursor across every intervening occurrence.
+// Automatic advance can instead leave unplayable entries pending.
+export function selectEntry(q: Queue, key: string): Queue {
+  if (!q.now || q.now.key === key) return q
+  const order = [...q.past, q.now, ...q.next]
+  const index = order.findIndex((e) => e.key === key)
+  if (index < 0) return q
+  const now = order[index]
+  return {
+    ...q,
+    ...(now.autoplay ? { name: "Autoplay", source: undefined } : {}),
+    past: order.slice(0, index),
+    now,
+    next: order.slice(index + 1),
+  }
+}
+
+export function removeEntry(q: Queue, key: string) {
+  if (!q.now || q.now.key === key) return
+  const side = q.past.some((e) => e.key === key) ? "past" : "next"
+  const list = q[side]
+  const index = list.findIndex((e) => e.key === key)
+  if (index < 0) return
+  const removed = list[index]
+  const before = list[index - 1]?.key ?? (side === "next" ? q.now.key : undefined)
+  const after = list[index + 1]?.key ?? (side === "past" ? q.now.key : undefined)
+  return {
+    removed,
+    queue: { ...q, [side]: list.filter((e) => e.key !== key) },
+    restore(current: Queue): Queue {
+      if (!current.now) return current
+      const order = [...current.past, current.now, ...current.next]
+      if (order.some((e) => e.key === key)) return current
+      const right = order.findIndex((e) => e.key === after)
+      const left = order.findIndex((e) => e.key === before)
+      if (right < 0 && left < 0) return current
+      order.splice(right >= 0 ? right : left + 1, 0, removed)
+      const cursor = order.indexOf(current.now)
+      return { ...current, past: order.slice(0, cursor), next: order.slice(cursor + 1) }
+    },
+  }
+}
+
 export function advance(q: Queue, key: string): Queue {
   const previous = q.past.findIndex((e) => e.key === key)
   const list = previous >= 0 ? q.past : q.next
