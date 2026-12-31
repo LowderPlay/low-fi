@@ -235,3 +235,7 @@ In Chromium at 900 and 1280 pixels, clicking the desktop heart updated the expan
 Captured the production Svelte build in Chromium with mock Tauri responses for a sample catalog, playback state, and queue. Checked Home, the expanded player, and Queue at 390 × 844 with an Android session. At 1280 × 800, opened Albums and selected the three-column layout with Enter. The captures exercise the interface only. No native device, server account, or music stream was involved.
 
 The production build, formatting check, and lint passed. All 34 TypeScript tests and 39 active Rust tests passed. Two Rust tests were ignored.
+
+## Release runner setup
+
+The first v0.1.0 run failed on all three platforms when setup-node tried to use pnpm before installation. Disabled automatic package manager caching in setup-node. Actionlint, formatting, lint, 34 TypeScript tests and 39 Rust tests passed locally. Two Rust benchmarks were ignored.
